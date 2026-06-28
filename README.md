@@ -19,7 +19,7 @@
 
 <p align="center">
   A premium, feature-rich terminal user interface for browsing, searching, and streaming anime.<br/>
-  Built with <a href="https://github.com/embark-theme/neo-blessed">neo-blessed</a> and powered by <a href="https://animepahe.pw">AnimePahe</a>.
+  Built with <a href="https://github.com/embark-theme/neo-blessed">neo-blessed</a> and powered by <a href="https://animetsu.net/">Animetsu</a>.
 </p>
 
 ## Demo
