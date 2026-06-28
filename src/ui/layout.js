@@ -157,4 +157,4 @@ export function createLayout() {
   };
 }
 
-export default { createLayout };
+

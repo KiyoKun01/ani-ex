@@ -33,7 +33,7 @@ function sectionDivider(title, w) {
 export async function showSearchScreen(layout, navigate, initialData = {}) {
   const { screen, content, setTab, setStatus } = layout;
 
-  content.children.forEach(c => c.destroy());
+  content.children.slice().forEach(c => c.destroy());
   setTab('search');
 
   let currentQuery = initialData.query || '';
@@ -425,4 +425,4 @@ export async function showSearchScreen(layout, navigate, initialData = {}) {
   }
 }
 
-export default { showSearchScreen };
+

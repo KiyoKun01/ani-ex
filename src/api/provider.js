@@ -1,112 +1,143 @@
-// ─── AnimePahe Provider ──────────────────────────────────────────
-// Primary provider using animepahe.pw
+// ─── Animetsu Provider ───────────────────────────────────────────
+// Uses animetsu.net API with got-scraping for TLS fingerprint spoofing
+// to bypass Cloudflare protection without needing a proxy server.
 
-import pkg from '@consumet/extensions';
-const { ANIME } = pkg;
+import { gotScraping } from 'got-scraping';
 
-class MyAnimePahe extends ANIME.AnimePahe {
-  constructor() {
-    super();
-    this.baseUrl = 'https://animepahe.pw';
-  }
-  Headers(sessionId) {
-    const headers = super.Headers(sessionId);
-    if (headers) {
-      headers.authority = 'animepahe.pw';
-      headers.referer = sessionId ? `${this.baseUrl}/anime/${sessionId}` : `${this.baseUrl}`;
-    }
-    return headers;
-  }
+const BASE = 'https://animetsu.net/v2/api';
+const PROXY = 'https://swiftstream.top/proxy';
+
+/**
+ * Make an API request to Animetsu with browser-like TLS fingerprint
+ */
+async function api(path) {
+  const url = `${BASE}/anime/${path}`;
+  const response = await gotScraping({
+    url,
+    headers: {
+      'Referer': 'https://animetsu.net/',
+      'Origin': 'https://animetsu.net',
+    },
+    responseType: 'json',
+  });
+  return response.body;
 }
-
-const pahe = new MyAnimePahe();
 
 // ─── Unified Search ──────────────────────────────────────────────
 export async function search(query, mode = 'sub') {
   try {
-    const res = await pahe.search(query);
-    if (res?.results?.length > 0) {
-      return res.results.map(a => ({
+    const data = await api(`search/?query=${encodeURIComponent(query)}`);
+    if (data?.results?.length > 0) {
+      return data.results.map(a => ({
         id: a.id,
-        name: a.title,
-        subEpisodes: a.episodes || 0,
+        name: a.title?.english || a.title?.romaji || 'Unknown',
+        subEpisodes: a.total_eps || 0,
         dubEpisodes: 0,
-        _provider: 'animepahe',
+        _provider: 'animetsu',
       }));
     }
   } catch (err) {
-    console.warn('AnimePahe search failed:', err.message);
+    console.warn('Animetsu search failed:', err.message);
   }
   return [];
 }
 
 // ─── Unified Episode List ────────────────────────────────────────
-export async function getEpisodeList(showId, mode = 'sub', providerName = 'animepahe') {
+export async function getEpisodeList(showId, mode = 'sub') {
   try {
-    const info = await pahe.fetchAnimeInfo(showId);
-    if (info?.episodes?.length > 0) {
-      let offset = 0;
-      if (info.episodes[0]?.number > 1) {
-        offset = info.episodes[0].number - 1;
-      }
+    const [info, eps] = await Promise.all([
+      api(`info/${showId}`),
+      api(`eps/${showId}`),
+    ]);
 
-      const episodes = info.episodes.map((ep, i) => {
-        const relativeNum = ep.number !== undefined ? ep.number - offset : i + 1;
-        return {
-          episodeString: String(relativeNum),
-          title: ep.title,
-          number: relativeNum,
-          _consumetId: ep.id,
-          _provider: 'animepahe',
-        };
-      });
+    const episodes = (Array.isArray(eps) ? eps : []).map((ep, i) => ({
+      episodeString: String(ep.ep_num),
+      title: ep.name || null,
+      number: ep.ep_num,
+      isFiller: ep.is_filler || false,
+      _provider: 'animetsu',
+    }));
 
-      const meta = {
-        name: info.title,
-        englishName: info.title,
-        description: info.description,
-        type: info.type,
-        status: info.status,
-        genres: (info.genres || []),
-        studios: [],
-        score: null,
-        thumbnail: info.image,
-      };
+    const meta = {
+      name: info?.title?.english || info?.title?.romaji || 'Unknown',
+      englishName: info?.title?.english || '',
+      description: info?.description
+        ? info.description.replace(/<[^>]*>?/gm, '').replace(/\(Source:.*?\)/gi, '').trim()
+        : '',
+      type: info?.format || info?.type || 'TV',
+      status: info?.status || '',
+      genres: info?.genres || [],
+      studios: (info?.studios || []).map(s => typeof s === 'string' ? s : s.name).filter(Boolean),
+      score: info?.average_score ? (info.average_score / 10).toFixed(1) : null,
+      thumbnail: info?.cover_image?.large || info?.cover_image?.medium || null,
+    };
 
-      return { episodes, meta };
-    }
+    return { episodes, meta };
   } catch (err) {
-    console.warn('AnimePahe episode fetch failed:', err.message);
+    console.warn('Animetsu episode fetch failed:', err.message);
   }
-
   return { episodes: [], meta: null };
 }
 
 // ─── Unified Stream Fetcher ──────────────────────────────────────
-export async function getPlayableStreams(showId, episodeString, mode = 'sub', providerName = 'animepahe', consumetId = null) {
-  if (consumetId) {
-    try {
-      const streamsData = await pahe.fetchEpisodeSources(consumetId);
-      if (streamsData && streamsData.sources && streamsData.sources.length > 0) {
-        let sources = streamsData.sources;
-        const filtered = sources.filter(s => mode === 'dub' ? s.isDub : !s.isDub);
-        if (filtered.length > 0) sources = filtered;
+export async function getPlayableStreams(showId, episodeString, mode = 'sub') {
+  try {
+    // First get available servers
+    const servers = await api(`servers/${showId}/${episodeString}`);
+    const allStreams = [];
 
-        return sources.map(src => ({
-          quality: src.quality || 'auto',
-          url: src.url,
-          type: src.isM3U8 || src.url.includes('.m3u8') ? 'm3u8' : 'mp4',
-          provider: 'animepahe',
-          providerName: 'AnimePahe',
-          referer: streamsData.headers?.Referer || 'https://kwik.cx/',
-        }));
+    // Try each server to get sources
+    const serverList = Array.isArray(servers) ? servers : [];
+    // Put the default server first
+    serverList.sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0));
+
+    for (const server of serverList) {
+      try {
+        const sourceType = mode === 'dub' ? 'dub' : 'sub';
+        const data = await api(`oppai/${showId}/${episodeString}?server=${server.id}&source_type=${sourceType}`);
+
+        if (data?.sources?.length > 0) {
+          for (const src of data.sources) {
+            // Resolve the URL: if need_proxy or relative path, prepend proxy
+            let streamUrl = src.url;
+            if (src.need_proxy && !streamUrl.startsWith('http')) {
+              streamUrl = PROXY + (streamUrl.startsWith('/') ? streamUrl : `/${streamUrl}`);
+            } else if (!streamUrl.startsWith('http')) {
+              streamUrl = PROXY + (streamUrl.startsWith('/') ? streamUrl : `/${streamUrl}`);
+            }
+
+            allStreams.push({
+              quality: src.quality || 'auto',
+              url: streamUrl,
+              type: (src.type === 'video/mpegurl' || streamUrl.includes('.m3u8')) ? 'm3u8' : 'mp4',
+              provider: 'animetsu',
+              providerName: `Animetsu (${server.id})`,
+              referer: 'https://animetsu.net/',
+              subtitles: (data.subs || []).map(s => ({
+                url: s.url?.startsWith('http') ? s.url : (PROXY + (s.url?.startsWith('/') ? s.url : `/${s.url}`)),
+                lang: s.lang || 'English',
+              })),
+            });
+          }
+        }
+      } catch {
+        // Skip failed servers silently
       }
-    } catch (err) {
-      console.warn('AnimePahe stream fetch failed:', err.message);
     }
+
+    return allStreams;
+  } catch (err) {
+    console.warn('Animetsu stream fetch failed:', err.message);
   }
   return [];
 }
+
+// ─── Home Data ───────────────────────────────────────────────────
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+
+const CACHE_FILE = path.join(os.homedir(), '.aniex', 'home_cache.json');
 
 let cachedHomeData = null;
 let homeDataPromise = null;
@@ -116,94 +147,81 @@ export async function getHomeData(forceRefresh = false) {
     cachedHomeData = null;
     homeDataPromise = null;
   }
+  
   if (cachedHomeData) return cachedHomeData;
   if (homeDataPromise) return homeDataPromise;
+
+  // Try to load from disk cache first if not forcing refresh
+  if (!forceRefresh) {
+    try {
+      if (fs.existsSync(CACHE_FILE)) {
+        const stat = fs.statSync(CACHE_FILE);
+        // Use cache if less than 15 minutes old (900000ms)
+        if (Date.now() - stat.mtimeMs < 900000) {
+          cachedHomeData = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf-8'));
+          return cachedHomeData;
+        }
+      }
+    } catch (err) {
+      // Ignore cache read errors
+    }
+  }
 
   homeDataPromise = (async () => {
     let latestRaw = [];
     try {
-      const [p1, p2, p3, p4, p5, p6, p7, p8] = await Promise.all([
-        pahe.client.get(`${pahe.baseUrl}/api?m=airing&page=1`, { headers: pahe.Headers() }),
-        pahe.client.get(`${pahe.baseUrl}/api?m=airing&page=2`, { headers: pahe.Headers() }),
-        pahe.client.get(`${pahe.baseUrl}/api?m=airing&page=3`, { headers: pahe.Headers() }),
-        pahe.client.get(`${pahe.baseUrl}/api?m=airing&page=4`, { headers: pahe.Headers() }),
-        pahe.client.get(`${pahe.baseUrl}/api?m=airing&page=5`, { headers: pahe.Headers() }),
-        pahe.client.get(`${pahe.baseUrl}/api?m=airing&page=6`, { headers: pahe.Headers() }),
-        pahe.client.get(`${pahe.baseUrl}/api?m=airing&page=7`, { headers: pahe.Headers() }),
-        pahe.client.get(`${pahe.baseUrl}/api?m=airing&page=8`, { headers: pahe.Headers() })
-      ]);
-      
-      const raw = [
-        ...(p1?.data?.data || []),
-        ...(p2?.data?.data || []),
-        ...(p3?.data?.data || []),
-        ...(p4?.data?.data || []),
-        ...(p5?.data?.data || []),
-        ...(p6?.data?.data || []),
-        ...(p7?.data?.data || []),
-        ...(p8?.data?.data || [])
-      ];
-      
-      latestRaw = raw.map(a => ({
-        id: a.anime_session,
-        name: a.anime_title,
-        episode: a.episode,
-        imageUrl: a.snapshot
-      }));
+      // Fetch just 1 page of 40 items to significantly speed up startup
+      const page = await api('recent?page=1&per_page=40');
+      if (page?.results) {
+        latestRaw.push(...page.results);
+      }
     } catch (err) {
-      console.warn("AnimePahe home fetch failed:", err);
+      console.warn('Animetsu home fetch failed:', err.message);
     }
 
+    // Deduplicate by ID
     const seen = new Set();
     const deduped = [];
     for (const a of latestRaw) {
-      if (!seen.has(a.id)) {
-        seen.add(a.id);
-        deduped.push(a);
+      const key = a.id || a.anilist_id;
+      if (!seen.has(key)) {
+        seen.add(key);
+        deduped.push({
+          id: a.id,
+          name: a.title?.english || a.title?.romaji || 'Unknown',
+          episode: a.ep_num || null,
+          imageUrl: a.cover_image?.large || a.cover_image?.medium || null,
+          synopsis: a.description
+            ? a.description.replace(/<[^>]*>?/gm, '').replace(/\(Source:.*?\)/gi, '').trim()
+            : '',
+          status: a.status || 'Airing',
+          type: a.format || 'TV',
+          score: a.average_score ? (a.average_score / 10).toFixed(1) : null,
+        });
       }
     }
 
-    // Fetch actual posters instead of episode snapshots (in parallel)
-    await Promise.all(deduped.map(async (a) => {
-      try {
-        const info = await pahe.fetchAnimeInfo(a.id);
-        if (info) {
-          if (info.image) a.imageUrl = info.image; // Overwrite snapshot with actual poster
-          a.synopsis = info.description ? info.description.replace(/<[^>]*>?/gm, '').trim() : '';
-          a.status = info.status || 'Airing';
-          a.type = info.type || 'TV';
-
-          // Normalize episode number if this is a later season
-          if (info.episodes && info.episodes.length > 0) {
-            let offset = 0;
-            if (info.episodes[0]?.number > 1) {
-              offset = info.episodes[0].number - 1;
-            }
-            if (a.episode) {
-              a.episode = a.episode - offset;
-            }
-          }
-        }
-      } catch(e) {}
-    }));
-
-    const spotlights = deduped.slice(0, 5).map(a => ({ ...a, type: a.type || 'TV', status: a.status || 'Airing' }));
-    
-    const rem = deduped.slice(5);
-    const mid = Math.floor(rem.length / 2);
-    const latest = rem.slice(0, mid);
-    const trending = rem.slice(mid).map(a => ({ ...a, type: a.type || 'TV' }));
+    // Split into sections for the home screen
+    const spotlights = deduped.slice(0, 5);
+    const remaining = deduped.slice(5);
+    const mid = Math.floor(remaining.length / 2);
+    const latest = remaining.slice(0, mid);
+    const trending = remaining.slice(mid);
 
     cachedHomeData = { spotlights, trending, latest };
+
+    // Save to disk cache
+    try {
+      const dir = path.dirname(CACHE_FILE);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(CACHE_FILE, JSON.stringify(cachedHomeData), 'utf-8');
+    } catch (err) {
+      // Ignore cache write errors
+    }
+
     return cachedHomeData;
   })();
 
   return homeDataPromise;
 }
 
-export default {
-  search,
-  getEpisodeList,
-  getPlayableStreams,
-  getHomeData,
-};

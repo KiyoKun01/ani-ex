@@ -51,14 +51,14 @@ function navigate(screenName, data = {}) {
 
   // Wipe the entire terminal to clear raw image pixels (chafa writes
   // directly to the terminal, bypassing blessed's internal buffer).
-  // This deep clear specifically guarantees no scrolling artifacts pile up.
-  console.clear();
-  process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
+  // \x1b[0m ensures we reset attributes so we don't clear with a white background!
+  process.stdout.write('\x1b[0m\x1b[2J\x1b[3J\x1b[H');
   layout.screen.program.clear();
   layout.screen.clearRegion(0, layout.screen.width, 0, layout.screen.height);
-  if (layout.screen.lines) {
-    layout.screen.lines.forEach(line => { line.dirty = true; });
-  }
+  
+  // CRITICAL: Force Blessed to completely drop its diff cache and redraw everything
+  // without messing up internal color attributes!
+  layout.screen.realloc();
 
   // Route to the correct screen
   switch (screenName) {
@@ -95,13 +95,11 @@ function goBack() {
     cleanupKeyListeners(layout.screen);
 
     // Wipe raw terminal pixels (same as navigate)
-    console.clear();
-    process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
+    process.stdout.write('\x1b[0m\x1b[2J\x1b[3J\x1b[H');
     layout.screen.program.clear();
     layout.screen.clearRegion(0, layout.screen.width, 0, layout.screen.height);
-    if (layout.screen.lines) {
-      layout.screen.lines.forEach(line => { line.dirty = true; });
-    }
+    layout.screen.realloc();
+
 
     switch (prev.screen) {
       case 'home':

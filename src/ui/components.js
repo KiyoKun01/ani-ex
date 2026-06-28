@@ -12,8 +12,8 @@ const COLORS = {
   card:       '#16163a',
 
   // Borders
-  border:     '#2d2d5e',
-  borderDim:  '#1e1e44',
+  border:     '#5c5c99', // Brighter for black terminals
+  borderDim:  '#444477',
   borderGlow: '#7c3aed',
 
   // Accent (purple theme)
@@ -136,18 +136,28 @@ function formatEpisodeItem(epNum, index) {
  */
 function wrapText(text, maxWidth) {
   if (!text) return [];
-  const words = text.split(' ');
+  
+  // First split by explicit newlines to respect paragraph breaks
+  const rawLines = text.replace(/<br\s*\/?>/gi, '\n').split('\n');
   const lines = [];
-  let current = '';
-  for (const word of words) {
-    if (current.length + word.length + 1 > maxWidth) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = current ? current + ' ' + word : word;
+
+  for (const rawLine of rawLines) {
+    const words = rawLine.trim().split(/\s+/);
+    let current = '';
+    
+    for (const word of words) {
+      if (!word) continue;
+      if (current.length + word.length + 1 > maxWidth) {
+        if (current) lines.push(current);
+        current = word;
+      } else {
+        current = current ? current + ' ' + word : word;
+      }
     }
+    if (current) lines.push(current);
+    else lines.push(''); // Preserve empty lines from \n\n
   }
-  if (current) lines.push(current);
+  
   return lines;
 }
 
@@ -158,7 +168,8 @@ function wrapText(text, maxWidth) {
 function formatStreamItem(stream, index) {
   const num = String(index + 1).padStart(2, '0');
   const quality = (stream.quality || 'auto').padEnd(8);
-  const provider = (stream.provider || 'unknown').padEnd(12);
+  // Use providerName to show the server ID, e.g., "Animetsu (server1)"
+  const provider = (stream.providerName || stream.provider || 'unknown').padEnd(20);
 
   // Type icon
   let typeIcon = '📹';

@@ -19,7 +19,7 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@consumet/extensions": "^1.8.8",
+    "got-scraping": "^4.2.1",
     "neo-blessed": "^0.2.0"
   }
 }

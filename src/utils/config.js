@@ -18,7 +18,7 @@ const DEFAULTS = {
  * Load config from disk, merging with defaults
  * @returns {object} The full config object
  */
-export function loadConfig() {
+function loadConfig() {
   try {
     fs.mkdirSync(CONFIG_DIR, { recursive: true });
     if (fs.existsSync(CONFIG_FILE)) {
@@ -59,4 +59,4 @@ export function getConfig(key, fallback = null) {
   return config[key] !== undefined ? config[key] : fallback;
 }
 
-export default { loadConfig, saveConfig, getConfig };
+

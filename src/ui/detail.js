@@ -67,7 +67,7 @@ function paintDetailImages() {
 export async function showDetailScreen(layout, navigate, data = {}) {
   const { screen, content, setTab, setStatus, setBreadcrumb } = layout;
 
-  content.children.forEach(c => c.destroy());
+  content.children.slice().forEach(c => c.destroy());
   setBreadcrumb([data.animeName || 'Anime']);
   setStatus([['↑↓', 'Episodes'], ['Enter', 'Play'], ['Tab', 'Sub/Dub'], ['b', 'Back'], ['h', 'Home']]);
 
@@ -287,4 +287,4 @@ export async function showDetailScreen(layout, navigate, data = {}) {
   loadEpisodes();
 }
 
-export default { showDetailScreen };
+

@@ -199,7 +199,7 @@ function makeCards(parent, top, items, colorOffset, isLatest, screen, startX = 4
 // ─── Main Home Screen ────────────────────────────────────────────
 export async function showHomeScreen(layout, navigate, data = {}) {
   const { screen, content, setTab, setStatus } = layout;
-  content.children.forEach(c => c.destroy());
+  content.children.slice().forEach(c => c.destroy());
   setTab('home');
   setStatus([['↑↓', 'Section'], ['←→', 'Card'], ['Enter', 'Select'], ['/', 'Search'], ['q', 'Quit']]);
 
@@ -255,10 +255,10 @@ export async function showHomeScreen(layout, navigate, data = {}) {
         '',
         `  {${COLORS.error}-fg}{bold}${BOX.cross2} Connection Failed{/}`,
         '',
-        `  {${COLORS.textDim}-fg}Could not reach AnimePahe API.{/}`,
+        `  {${COLORS.textDim}-fg}Could not reach Animetsu API.{/}`,
         `  {${COLORS.textDim}-fg}Check your internet connection.{/}`,
         '',
-        `  {${COLORS.textMuted}-fg}Press {bold}{${COLORS.accent}-fg}/{/}{${COLORS.textMuted}-fg} to search manually on AnimePahe{/}`,
+        `  {${COLORS.textMuted}-fg}Press {bold}{${COLORS.accent}-fg}/{/}{${COLORS.textMuted}-fg} to search manually on Animetsu{/}`,
       ].join('\n'),
     });
     screen.key(['/'], () => {
@@ -410,17 +410,18 @@ export async function showHomeScreen(layout, navigate, data = {}) {
     style: { bg: COLORS.bg },
     content: [
       `{center}{${COLORS.borderDim}-fg}${BOX.h.repeat(Math.max(10, contentW - 16))}{/}{/center}`,
-      `{center}{${COLORS.textMuted}-fg}Powered by AnimePahe  ${BOX.dot}  ${new Date().toLocaleTimeString()}{/}{/center}`,
+      `{center}{${COLORS.textMuted}-fg}${new Date().toLocaleTimeString()}{/}{/center}`,
     ].join('\n'),
   });
 
   // ─── Keyboard Navigation ──────────────────────────────────────
-  function updateSelection() {
-    let needsWipe = true; // Force wipe on all navigation (horiz/vert) to clear ghosts
+  function updateSelection(needsWipe = true) {
     const termW = screen.width || 80;
 
     if (spotBox) {
-      spotBox.style.border.fg = sec === 0 ? COLORS.accent : COLORS.border;
+      // Use bright blue (COLORS.info) for selected items, invisible (COLORS.bg) for unselected
+      spotBox.style.border.fg = sec === 0 ? COLORS.info : COLORS.bg;
+      if (spotBox.content) spotBox.setContent(spotBox.content);
     }
 
     // Dynamic width recalculation
@@ -458,8 +459,10 @@ export async function showHomeScreen(layout, navigate, data = {}) {
           b.hide();
         } else {
           b.show();
-          b.style.border.fg = (sec === 1 && ci[1] === i) ? COLORS.accent : COLORS.border;
+          b.style.border.fg = (sec === 1 && ci[1] === i) ? COLORS.info : COLORS.bg;
           b.style.bg = (sec === 1 && ci[1] === i) ? COLORS.surface : COLORS.card;
+          // Force blessed to re-parse and redraw the text content, fixing the missing titles bug
+          if (b.content) b.setContent(b.content);
         }
       });
     }
@@ -484,8 +487,9 @@ export async function showHomeScreen(layout, navigate, data = {}) {
           b.hide();
         } else {
           b.show();
-          b.style.border.fg = (sec === 2 && ci[2] === i) ? COLORS.accent : COLORS.border;
+          b.style.border.fg = (sec === 2 && ci[2] === i) ? COLORS.info : COLORS.bg;
           b.style.bg = (sec === 2 && ci[2] === i) ? COLORS.surface : COLORS.card;
+          if (b.content) b.setContent(b.content);
         }
       });
     }
@@ -644,7 +648,21 @@ export async function showHomeScreen(layout, navigate, data = {}) {
     navigate('search', {});
   });
 
-  updateSelection();
+  screen.key(['r'], () => {
+    if (isNavigating) return;
+    isNavigating = true;
+    cleanupHome();
+    
+    // Clear the cache synchronously
+    getHomeData(true).catch(() => {});
+    
+    // Re-render home screen by navigating to it again.
+    // showHomeScreen will natively display its own loading spinner
+    // while waiting for the newly started getHomeData promise to resolve!
+    navigate('home', {});
+  });
+
+  updateSelection(false);
 }
 
-export default { showHomeScreen };
+

@@ -13,6 +13,19 @@ const CACHE_DIR = path.join(os.tmpdir(), 'aniex_img_cache');
 // Ensure cache directory exists
 try { fs.mkdirSync(CACHE_DIR, { recursive: true }); } catch { }
 
+// Resolve chafa binary path (scoop shims may not be in PATH)
+let CHAFA_BIN = 'chafa';
+try {
+  const isWin = process.platform === 'win32';
+  execSync(`${isWin ? 'where' : 'which'} chafa`, { stdio: 'ignore' });
+} catch {
+  // Fallback: check common scoop shims location
+  const scoopPath = path.join(os.homedir(), 'scoop', 'shims', 'chafa.exe');
+  if (fs.existsSync(scoopPath)) {
+    CHAFA_BIN = `"${scoopPath}"`;
+  }
+}
+
 /**
  * Download an image URL to a temp file
  * @param {string} url - Image URL
@@ -80,7 +93,7 @@ export async function renderImage(url, opts = {}) {
 
   try {
     const result = execSync(
-      `chafa --format=sixel "${filePath}" --size ${width}x${height} --stretch --color-space din99d --color-extractor median --dither none --animate off`,
+      `${CHAFA_BIN} --format=sixel "${filePath}" --size ${width}x${height} --stretch --color-space din99d --color-extractor median --dither none --animate off`,
       {
         encoding: 'utf-8',
         timeout: 5000,
@@ -120,4 +133,4 @@ function createPlaceholder(width, height) {
   return lines.join('\n');
 }
 
-export default { renderImage };
+

@@ -17,7 +17,7 @@ import { getConfig, saveConfig } from '../utils/config.js';
 export async function showPlayerScreen(layout, navigate, data = {}) {
   const { screen, content, setStatus, setBreadcrumb } = layout;
 
-  content.children.forEach(c => c.destroy());
+  content.children.slice().forEach(c => c.destroy());
   const modeLabel = (data.mode || 'sub').toUpperCase();
   let currentPlayer = getConfig('player', 'mpv');
 
@@ -97,7 +97,7 @@ export async function showPlayerScreen(layout, navigate, data = {}) {
       height: 1,
       tags: true,
       style: { bg: COLORS.bg },
-      content: `      {${COLORS.textMuted}-fg}${'#'.padEnd(4)} ${'Quality'.padEnd(11)} ${BOX.v} ${'Provider'.padEnd(14)} ${BOX.v} Type{/}`,
+      content: `      {${COLORS.textMuted}-fg}${'#'.padEnd(4)} ${'Quality'.padEnd(11)} ${BOX.v} ${'Provider'.padEnd(20)} ${BOX.v} Type{/}`,
     });
 
     const separatorLine = blessed.box({
@@ -231,4 +231,4 @@ export async function showPlayerScreen(layout, navigate, data = {}) {
   }
 }
 
-export default { showPlayerScreen };
+
