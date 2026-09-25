@@ -1,12 +1,13 @@
 // ─── Video Player Launcher ───────────────────────────────────────
 // Launches anime episodes via mpv (default) or VLC (fallback)
-// Supports --referrer and subtitle tracks for AnimeKai streams
+// Supports torrent streaming via WebTorrent and subtitle tracks
 
 import { execSync, spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import { startProxy, getProxyUrl } from './proxy.js';
+import { streamTorrent, closeTorrent } from '../api/torrent.js';
 
 /**
  * Check if a command exists on the system
@@ -36,16 +37,25 @@ function detectPlayer() {
 
 /**
  * Launch video playback
- * @param {string} streamUrl - Streaming URL (m3u8 or mp4)
+ * @param {string} streamUrl - Streaming URL (m3u8 or mp4) or magnet link
  * @param {string} title - Episode title for display
  * @param {object} options - { referer, subtitleUrl, subtitles, type, preferredPlayer }
  */
 export async function launchPlayer(streamUrl, title = 'Anime Episode', options = {}) {
   const player = options.preferredPlayer || detectPlayer();
+  let proxiedUrl = streamUrl;
+  let torrent = null;
 
-  // Start local proxy to bypass PNG Steganography
-  await startProxy();
-  const proxiedUrl = getProxyUrl(streamUrl);
+  if (options.type === 'torrent') {
+    // It's a magnet link, start the local torrent server
+    const torrentRes = await streamTorrent(streamUrl);
+    proxiedUrl = torrentRes.url;
+    torrent = torrentRes.torrent;
+  } else {
+    // Start local proxy to bypass PNG Steganography
+    await startProxy();
+    proxiedUrl = getProxyUrl(streamUrl);
+  }
 
   // If there's an English subtitle URL, download it locally first
   if (options.subtitles && Array.isArray(options.subtitles) && options.subtitles.length > 0) {
@@ -54,11 +64,7 @@ export async function launchPlayer(streamUrl, title = 'Anime Episode', options =
     );
     if (englishSub && englishSub.url.startsWith('http')) {
       try {
-        const subHeaders = {
-          'Referer': 'https://animetsu.net/',
-          'Origin': 'https://animetsu.net',
-        };
-        const res = await fetch(englishSub.url, { headers: subHeaders });
+        const res = await fetch(englishSub.url);
         if (res.ok) {
           const text = await res.text();
           const tmpDir = path.join(os.tmpdir(), 'aniex_subs');
@@ -73,11 +79,7 @@ export async function launchPlayer(streamUrl, title = 'Anime Episode', options =
     }
   } else if (options.subtitleUrl && options.subtitleUrl.startsWith('http')) {
     try {
-      const subHeaders = {
-        'Referer': 'https://animetsu.net/',
-        'Origin': 'https://animetsu.net',
-      };
-      const res = await fetch(options.subtitleUrl, { headers: subHeaders });
+      const res = await fetch(options.subtitleUrl);
       if (res.ok) {
         const text = await res.text();
         const tmpDir = path.join(os.tmpdir(), 'aniex_subs');
@@ -92,9 +94,13 @@ export async function launchPlayer(streamUrl, title = 'Anime Episode', options =
   }
 
   if (player === 'mpv') {
-    return launchMpv(proxiedUrl, title, options);
+    return launchMpv(proxiedUrl, title, options, () => {
+      if (options.type === 'torrent') closeTorrent(torrent);
+    });
   } else if (player === 'vlc') {
-    return launchVlc(proxiedUrl, title, options);
+    return launchVlc(proxiedUrl, title, options, () => {
+      if (options.type === 'torrent') closeTorrent(torrent);
+    });
   } else {
     throw new Error('No video player found. Install mpv (recommended) or VLC.');
   }
@@ -104,7 +110,7 @@ export async function launchPlayer(streamUrl, title = 'Anime Episode', options =
  * Launch video in mpv player (default)
  * Uses spawn() with argument array to avoid cmd.exe quote mangling
  */
-function launchMpv(streamUrl, title, options = {}) {
+function launchMpv(streamUrl, title, options = {}, onExit = null) {
   const isProxied = streamUrl.startsWith('http://127.0.0.1');
 
   // Build args as a clean array — NO manual quoting needed with spawn()
@@ -136,6 +142,11 @@ function launchMpv(streamUrl, title, options = {}) {
     stdio: 'ignore',
     windowsHide: false,
   });
+  
+  if (onExit) {
+      child.on('exit', onExit);
+  }
+  
   child.unref();
 
   return { player: 'mpv', pid: child.pid };
@@ -145,7 +156,7 @@ function launchMpv(streamUrl, title, options = {}) {
  * Launch video in VLC player (fallback)
  * Uses spawn() with argument array to avoid cmd.exe quote mangling
  */
-function launchVlc(streamUrl, title, options = {}) {
+function launchVlc(streamUrl, title, options = {}, onExit = null) {
   const ua = options.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36';
 
   const args = [
@@ -182,6 +193,11 @@ function launchVlc(streamUrl, title, options = {}) {
     stdio: 'ignore',
     windowsHide: false,
   });
+  
+  if (onExit) {
+      child.on('exit', onExit);
+  }
+  
   child.unref();
 
   return { player: 'vlc', pid: child.pid };

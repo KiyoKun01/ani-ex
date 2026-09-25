@@ -1,1 +1,23 @@
+# Dependencies
 node_modules/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Caches
+*.log
+.aniex/
+
+# Reference repos (not part of the project)
+.animdl-ref/
+
+# Empty placeholder files
+progress.txt
+
+# Tests (local only)
+tests/

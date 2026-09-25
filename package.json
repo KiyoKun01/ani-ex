@@ -9,17 +9,21 @@
   },
   "scripts": {
     "start": "node src/index.js",
-    "dev": "node --watch src/index.js"
+    "dev": "node --watch src/index.js",
+    "test": "node tests/test-api.mjs"
   },
   "keywords": [
     "anime",
     "cli",
     "tui",
-    "terminal"
+    "terminal",
+    "streaming",
+    "torrent"
   ],
   "license": "MIT",
   "dependencies": {
     "got-scraping": "^4.2.1",
-    "neo-blessed": "^0.2.0"
+    "neo-blessed": "^0.2.0",
+    "webtorrent": "^3.0.21"
   }
 }

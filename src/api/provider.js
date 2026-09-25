@@ -1,144 +1,240 @@
-// ─── Animetsu Provider ───────────────────────────────────────────
-// Uses animetsu.net API with got-scraping for TLS fingerprint spoofing
-// to bypass Cloudflare protection without needing a proxy server.
-
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
 import { gotScraping } from 'got-scraping';
 
-const BASE = 'https://animetsu.net/v2/api';
-const PROXY = 'https://swiftstream.top/proxy';
+// ─── AniList API Metadata Provider ───────────────────────────────
+// Rate limit: AniList allows 30 req/min per IP. We add retry + backoff.
+let lastAnilistCall = 0;
+const ANILIST_MIN_INTERVAL = 1200; // ms between calls (AniList allows 30/min)
 
-/**
- * Make an API request to Animetsu with browser-like TLS fingerprint
- */
-async function api(path) {
-  const url = `${BASE}/anime/${path}`;
-  const response = await gotScraping({
-    url,
-    headers: {
-      'Referer': 'https://animetsu.net/',
-      'Origin': 'https://animetsu.net',
-    },
-    responseType: 'json',
-  });
-  return response.body;
+async function anilistApi(query, variables = {}, retries = 3) {
+  // Throttle: ensure minimum interval between calls
+  const now = Date.now();
+  const elapsed = now - lastAnilistCall;
+  if (elapsed < ANILIST_MIN_INTERVAL) {
+    await new Promise(r => setTimeout(r, ANILIST_MIN_INTERVAL - elapsed));
+  }
+  lastAnilistCall = Date.now();
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const response = await fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ query, variables }),
+        signal: AbortSignal.timeout(10000),
+      });
+
+      // AniList returns 429 on rate limit
+      if (response.status === 429) {
+        const retryAfter = parseInt(response.headers.get('retry-after') || '3', 10);
+        await new Promise(r => setTimeout(r, retryAfter * 1000));
+        lastAnilistCall = Date.now();
+        continue;
+      }
+
+      const body = await response.json();
+
+      // Check for errors in response body
+      if (body?.errors?.length > 0 && !body.data) {
+        if (attempt < retries) {
+          await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+          lastAnilistCall = Date.now();
+          continue;
+        }
+        return null;
+      }
+
+      return body.data;
+    } catch (err) {
+      if (attempt < retries) {
+        await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+        lastAnilistCall = Date.now();
+        continue;
+      }
+      console.warn(`AniList API error:`, err.message);
+      return null;
+    }
+  }
+  return null;
 }
 
 // ─── Unified Search ──────────────────────────────────────────────
-export async function search(query, mode = 'sub') {
+export async function search(searchQuery, mode = 'sub') {
+  const query = `
+    query ($search: String) {
+      Page (page: 1, perPage: 20) {
+        media (search: $search, type: ANIME, sort: SEARCH_MATCH) {
+          id
+          title {
+            romaji
+            english
+          }
+          episodes
+        }
+      }
+    }
+  `;
   try {
-    const data = await api(`search/?query=${encodeURIComponent(query)}`);
-    if (data?.results?.length > 0) {
-      return data.results.map(a => ({
+    const data = await anilistApi(query, { search: searchQuery });
+    if (data?.Page?.media?.length > 0) {
+      return data.Page.media.map(a => ({
         id: a.id,
-        name: a.title?.english || a.title?.romaji || 'Unknown',
-        subEpisodes: a.total_eps || 0,
+        name: a.title.english || a.title.romaji || 'Unknown',
+        subEpisodes: a.episodes || 0,
         dubEpisodes: 0,
-        _provider: 'animetsu',
+        _provider: 'anilist',
       }));
     }
   } catch (err) {
-    console.warn('Animetsu search failed:', err.message);
+    console.warn('AniList search failed:', err.message);
   }
   return [];
 }
 
 // ─── Unified Episode List ────────────────────────────────────────
 export async function getEpisodeList(showId, mode = 'sub') {
+  const query = `
+    query ($id: Int) {
+      Media (id: $id, type: ANIME) {
+        id
+        title {
+          romaji
+          english
+        }
+        description(asHtml: false)
+        format
+        status
+        genres
+        studios {
+          edges {
+            isMain
+            node {
+              name
+            }
+          }
+        }
+        averageScore
+        coverImage {
+          large
+        }
+        episodes
+      }
+    }
+  `;
   try {
-    const [info, eps] = await Promise.all([
-      api(`info/${showId}`),
-      api(`eps/${showId}`),
-    ]);
+    const data = await anilistApi(query, { id: parseInt(showId, 10) });
+    const infoData = data?.Media;
+    
+    if (!infoData) return { episodes: [], meta: null };
 
-    const episodes = (Array.isArray(eps) ? eps : []).map((ep, i) => ({
-      episodeString: String(ep.ep_num),
-      title: ep.name || null,
-      number: ep.ep_num,
-      isFiller: ep.is_filler || false,
-      _provider: 'animetsu',
-    }));
+    // AniList doesn't provide individual episode titles via this endpoint easily, 
+    // so we generate standard episodes up to the count.
+    let episodes = [];
+    if (infoData.episodes > 0) {
+        for (let i = 1; i <= infoData.episodes; i++) {
+            episodes.push({
+                episodeString: String(i),
+                title: `Episode ${i}`,
+                number: i,
+                isFiller: false,
+                _provider: 'anilist'
+            });
+        }
+    } else {
+        // Fallback for airing/unknown
+        for (let i = 1; i <= 24; i++) { // Guessing up to 24 for ongoing
+            episodes.push({
+                episodeString: String(i),
+                title: `Episode ${i}`,
+                number: i,
+                isFiller: false,
+                _provider: 'anilist'
+            });
+        }
+    }
 
     const meta = {
-      name: info?.title?.english || info?.title?.romaji || 'Unknown',
-      englishName: info?.title?.english || '',
-      description: info?.description
-        ? info.description.replace(/<[^>]*>?/gm, '').replace(/\(Source:.*?\)/gi, '').trim()
-        : '',
-      type: info?.format || info?.type || 'TV',
-      status: info?.status || '',
-      genres: info?.genres || [],
-      studios: (info?.studios || []).map(s => typeof s === 'string' ? s : s.name).filter(Boolean),
-      score: info?.average_score ? (info.average_score / 10).toFixed(1) : null,
-      thumbnail: info?.cover_image?.large || info?.cover_image?.medium || null,
+      name: infoData.title.english || infoData.title.romaji || 'Unknown',
+      englishName: infoData.title.english || '',
+      description: infoData.description ? infoData.description.replace(/<[^>]*>?/gm, '') : '',
+      type: infoData.format || 'TV',
+      status: infoData.status || '',
+      genres: infoData.genres || [],
+      studios: infoData.studios?.edges?.filter(e => e.isMain).map(e => e.node.name) || [],
+      score: infoData.averageScore ? String(infoData.averageScore / 10) : null,
+      thumbnail: infoData.coverImage?.large || null,
     };
 
     return { episodes, meta };
   } catch (err) {
-    console.warn('Animetsu episode fetch failed:', err.message);
+    console.warn('AniList episode fetch failed:', err.message);
   }
   return { episodes: [], meta: null };
 }
 
-// ─── Unified Stream Fetcher ──────────────────────────────────────
+// ─── Unified Stream Fetcher (Torrent Based) ───────────────────────
 export async function getPlayableStreams(showId, episodeString, mode = 'sub') {
   try {
-    // First get available servers
-    const servers = await api(`servers/${showId}/${episodeString}`);
-    const allStreams = [];
+    // 1. Get Anime Name from AniList
+    const query = `query ($id: Int) { Media (id: $id, type: ANIME) { title { romaji english } } }`;
+    const info = await anilistApi(query, { id: parseInt(showId, 10) });
+    const showName = info?.Media?.title?.english || info?.Media?.title?.romaji;
+    if (!showName) return [];
 
-    // Try each server to get sources
-    const serverList = Array.isArray(servers) ? servers : [];
-    // Put the default server first
-    serverList.sort((a, b) => (b.default ? 1 : 0) - (a.default ? 1 : 0));
-
-    for (const server of serverList) {
-      try {
-        const sourceType = mode === 'dub' ? 'dub' : 'sub';
-        const data = await api(`oppai/${showId}/${episodeString}?server=${server.id}&source_type=${sourceType}`);
-
-        if (data?.sources?.length > 0) {
-          for (const src of data.sources) {
-            // Resolve the URL: if need_proxy or relative path, prepend proxy
-            let streamUrl = src.url;
-            if (src.need_proxy && !streamUrl.startsWith('http')) {
-              streamUrl = PROXY + (streamUrl.startsWith('/') ? streamUrl : `/${streamUrl}`);
-            } else if (!streamUrl.startsWith('http')) {
-              streamUrl = PROXY + (streamUrl.startsWith('/') ? streamUrl : `/${streamUrl}`);
-            }
-
-            allStreams.push({
-              quality: src.quality || 'auto',
-              url: streamUrl,
-              type: (src.type === 'video/mpegurl' || streamUrl.includes('.m3u8')) ? 'm3u8' : 'mp4',
-              provider: 'animetsu',
-              providerName: `Animetsu (${server.id})`,
-              referer: 'https://animetsu.net/',
-              subtitles: (data.subs || []).map(s => ({
-                url: s.url?.startsWith('http') ? s.url : (PROXY + (s.url?.startsWith('/') ? s.url : `/${s.url}`)),
-                lang: s.lang || 'English',
-              })),
-            });
-          }
-        }
-      } catch {
-        // Skip failed servers silently
-      }
+    // Format query for AnimeGarden
+    const epNum = parseInt(episodeString, 10);
+    const epStr = epNum < 10 ? `0${epNum}` : `${epNum}`;
+    
+    let agQuery = `${showName} ${epStr}`;
+    if (mode === 'dub') {
+      agQuery += ' dub';
     }
 
-    return allStreams;
+    const url = `https://api.animes.garden/resources?search=${encodeURIComponent(`["${agQuery}"]`)}&page=1&pageSize=15`;
+    const response = await gotScraping({ url, responseType: 'json', timeout: { request: 8000 } });
+    const data = response.body;
+
+    if (data?.resources?.length > 0) {
+      return data.resources.map(r => ({
+        quality: r.size || 'Unknown',
+        url: r.magnet,
+        type: 'torrent', 
+        provider: 'animegarden',
+        providerName: `Nyaa (${r.publisher?.name || 'Unknown'})`,
+        referer: '',
+        subtitles: [],
+        title: r.title,
+      }));
+    }
+    
+    // Fallback search
+    if (epNum < 10) {
+      const fallbackQuery = `${showName} ${epNum}`;
+      const fallbackUrl = `https://api.animes.garden/resources?search=${encodeURIComponent(`["${fallbackQuery}"]`)}&page=1&pageSize=10`;
+      const fallbackResponse = await gotScraping({ url: fallbackUrl, responseType: 'json', timeout: { request: 8000 } });
+      if (fallbackResponse.body?.resources?.length > 0) {
+          return fallbackResponse.body.resources.map(r => ({
+            quality: r.size || 'Unknown',
+            url: r.magnet,
+            type: 'torrent',
+            provider: 'animegarden',
+            providerName: `Nyaa (${r.publisher?.name || 'Unknown'})`,
+            referer: '',
+            subtitles: [],
+            title: r.title,
+          }));
+      }
+    }
   } catch (err) {
-    console.warn('Animetsu stream fetch failed:', err.message);
+    console.warn('AnimeGarden stream fetch failed:', err.message);
   }
   return [];
 }
 
 // ─── Home Data ───────────────────────────────────────────────────
-import fs from 'fs';
-import path from 'path';
-import os from 'os';
-
 const CACHE_FILE = path.join(os.homedir(), '.aniex', 'home_cache.json');
-
 let cachedHomeData = null;
 let homeDataPromise = null;
 
@@ -151,77 +247,70 @@ export async function getHomeData(forceRefresh = false) {
   if (cachedHomeData) return cachedHomeData;
   if (homeDataPromise) return homeDataPromise;
 
-  // Try to load from disk cache first if not forcing refresh
   if (!forceRefresh) {
     try {
       if (fs.existsSync(CACHE_FILE)) {
         const stat = fs.statSync(CACHE_FILE);
-        // Use cache if less than 15 minutes old (900000ms)
-        if (Date.now() - stat.mtimeMs < 900000) {
+        if (Date.now() - stat.mtimeMs < 3600000) {
           cachedHomeData = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf-8'));
           return cachedHomeData;
         }
       }
-    } catch (err) {
-      // Ignore cache read errors
-    }
+    } catch (err) {}
   }
 
   homeDataPromise = (async () => {
-    let latestRaw = [];
     try {
-      // Fetch just 1 page of 40 items to significantly speed up startup
-      const page = await api('recent?page=1&per_page=40');
-      if (page?.results) {
-        latestRaw.push(...page.results);
-      }
-    } catch (err) {
-      console.warn('Animetsu home fetch failed:', err.message);
+      const query = `
+        query {
+          trending: Page(page: 1, perPage: 15) {
+            media(type: ANIME, sort: TRENDING_DESC) {
+              id title { romaji english } episodes coverImage { large } description(asHtml: false) status format averageScore
+            }
+          }
+          popular: Page(page: 1, perPage: 15) {
+            media(type: ANIME, sort: POPULARITY_DESC) {
+              id title { romaji english } episodes coverImage { large } description(asHtml: false) status format averageScore
+            }
+          }
+        }
+      `;
+      const data = await anilistApi(query);
+      if (!data) throw new Error('AniList returned no data');
+      
+      const formatAnime = (a) => ({
+        id: a.id,
+        name: a.title.english || a.title.romaji || 'Unknown',
+        episode: a.episodes || null,
+        imageUrl: a.coverImage?.large || null,
+        synopsis: a.description ? a.description.substring(0, 150).replace(/<[^>]*>?/gm, '') + '...' : '',
+        status: a.status || 'Airing',
+        type: a.format || 'TV',
+        score: a.averageScore ? String(a.averageScore / 10) : null,
+      });
+
+      const trending = (data?.trending?.media || []).map(formatAnime);
+      const popular = (data?.popular?.media || []).map(formatAnime);
+
+      const spotlights = popular.slice(0, 5);
+      const trendingList = trending.slice(0, 10);
+      const latest = popular.slice(5, 15);
+
+      cachedHomeData = { spotlights, trending: trendingList, latest };
+
+      try {
+        const dir = path.dirname(CACHE_FILE);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(CACHE_FILE, JSON.stringify(cachedHomeData), 'utf-8');
+      } catch (err) {}
+
+      return cachedHomeData;
+    } catch(err) {
+      homeDataPromise = null;
+      console.warn('AniList home fetch failed:', err.message);
+      return { spotlights: [], trending: [], latest: [] };
     }
-
-    // Deduplicate by ID
-    const seen = new Set();
-    const deduped = [];
-    for (const a of latestRaw) {
-      const key = a.id || a.anilist_id;
-      if (!seen.has(key)) {
-        seen.add(key);
-        deduped.push({
-          id: a.id,
-          name: a.title?.english || a.title?.romaji || 'Unknown',
-          episode: a.ep_num || null,
-          imageUrl: a.cover_image?.large || a.cover_image?.medium || null,
-          synopsis: a.description
-            ? a.description.replace(/<[^>]*>?/gm, '').replace(/\(Source:.*?\)/gi, '').trim()
-            : '',
-          status: a.status || 'Airing',
-          type: a.format || 'TV',
-          score: a.average_score ? (a.average_score / 10).toFixed(1) : null,
-        });
-      }
-    }
-
-    // Split into sections for the home screen
-    const spotlights = deduped.slice(0, 5);
-    const remaining = deduped.slice(5);
-    const mid = Math.floor(remaining.length / 2);
-    const latest = remaining.slice(0, mid);
-    const trending = remaining.slice(mid);
-
-    cachedHomeData = { spotlights, trending, latest };
-
-    // Save to disk cache
-    try {
-      const dir = path.dirname(CACHE_FILE);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(CACHE_FILE, JSON.stringify(cachedHomeData), 'utf-8');
-    } catch (err) {
-      // Ignore cache write errors
-    }
-
-    return cachedHomeData;
   })();
 
   return homeDataPromise;
 }
-

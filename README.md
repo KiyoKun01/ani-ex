@@ -1,9 +1,9 @@
 <p align="center">
   <a href="https://github.com/KiyoKun01/ani-ex/pulls"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs Welcome"></a>
   <a href="https://github.com/KiyoKun01/ani-ex/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/version-1.0.0-blue.svg" alt="Version"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue.svg" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License"></a>
   <br>
-  <img src="https://img.shields.io/badge/runtime-bun-brightgreen.svg" alt="Bun">
+  <img src="https://img.shields.io/badge/runtime-node.js-brightgreen.svg" alt="Node.js">
   <img src="https://img.shields.io/badge/os-windows-brightgreen.svg" alt="Windows">
   <br>
   <a href="https://github.com/KiyoKun01"><img src="https://img.shields.io/badge/lead-KiyoKun-lightblue.svg" alt="Lead KiyoKun"></a>
@@ -19,7 +19,7 @@
 
 <p align="center">
   A premium, feature-rich terminal user interface for browsing, searching, and streaming anime.<br/>
-  Built with <a href="https://github.com/embark-theme/neo-blessed">neo-blessed</a> and powered by <a href="https://animepahe.pw">AnimePahe</a>.
+  Built with <a href="https://github.com/embark-theme/neo-blessed">neo-blessed</a>, powered by <a href="https://anilist.co">AniList</a> + <a href="https://github.com/yjl9903/AnimeGarden">AnimeGarden</a> + <a href="https://github.com/webtorrent/webtorrent">WebTorrent</a>.
 </p>
 
 ## Demo
@@ -62,9 +62,9 @@ https://github.com/user-attachments/assets/08a74126-71aa-467e-8ac9-84b8f4ceeb18
 
 - **Rich Home Dashboard** — Spotlight carousel, trending anime, and latest releases with auto-rotating highlights
 - **Sixel Image Rendering** — Anime poster art rendered directly in the terminal via [chafa](https://hpjansson.org/chafa/) with intelligent caching
-- **Instant Search** — Search AnimePahe's full catalog with recent search history and top airing suggestions
+- **Instant Search** — Search AniList's full catalog with recent search history and top airing suggestions
 - **Episode Browser** — Detailed anime info panel with episode lists, genre tags, and SUB/DUB toggle
-- **One-Click Playback** — Stream episodes directly in [mpv](https://mpv.io/) (default) or [VLC](https://www.videolan.org/) with automatic quality selection
+- **Torrent Streaming** — Stream episodes via [WebTorrent](https://webtorrent.io/) in [mpv](https://mpv.io/) (default) or [VLC](https://www.videolan.org/) — no Cloudflare issues
 - **Premium Design** — Deep purple/indigo color palette, gradient accents, box-drawing UI, and smooth animations
 - **Keyboard-First Navigation** — Full vim-style navigation with contextual status bar hints
 - **Responsive Layout** — Full re-render on terminal resize with no visual artifacts
@@ -74,7 +74,7 @@ https://github.com/user-attachments/assets/08a74126-71aa-467e-8ac9-84b8f4ceeb18
 
 | Dependency | Purpose | Required |
 |:---|:---|:---:|
-| [Bun](https://bun.sh/) | JavaScript runtime & package manager | Yes |
+| [Node.js](https://nodejs.org/) (v18+) | JavaScript runtime | Yes |
 | [Scoop](https://scoop.sh/) | Windows package manager (for installing tools) | Yes |
 | [mpv](https://mpv.io/) | Video player (default) | Yes* |
 | [VLC](https://www.videolan.org/) | Video player (fallback) | Optional |
@@ -97,8 +97,8 @@ Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
 ### 2. Install dependencies via Scoop
 
 ```powershell
-# Install Bun runtime
-scoop install bun
+# Install Node.js runtime
+scoop install nodejs
 
 # Install chafa for terminal anime posters
 scoop bucket add extras
@@ -107,8 +107,6 @@ scoop install chafa
 # Install video player (at least one is required)
 scoop install mpv     # Recommended
 scoop install vlc     # Optional fallback
-
-
 ```
 
 ### 3. Clone and install
@@ -116,19 +114,19 @@ scoop install vlc     # Optional fallback
 ```powershell
 git clone https://github.com/KiyoKun01/ani-ex
 cd ani-ex
-bun install
+npm install
 ```
 
 ### 4. Run
 
 ```powershell
-bun start
+npm start
 ```
 
 Or run directly:
 
 ```powershell
-bun src/index.js
+node src/index.js
 ```
 
 ### Global Installation (optional but recommended)
@@ -136,7 +134,7 @@ bun src/index.js
 To install `ani-ex` as a global command:
 
 ```powershell
-bun link
+npm link
 ```
 
 Then run from anywhere:
@@ -207,28 +205,44 @@ Home --> Search --> Detail --> Player
 
 | Key | Action |
 |:---:|:---|
-| `Up` `Down` | Select stream quality |
+| `Up` `Down` | Select torrent source |
 | `Enter` | Launch in video player (mpv/VLC) |
 | `p` | Change the default video player (mpv/VLC) |
 
 ## Architecture
 
 ```
-src/
-├── index.js              # Entry point, screen manager & navigation stack
-├── api/
-│   └── provider.js       # AnimePahe API (search, episodes, streams, home data)
-├── ui/
-│   ├── layout.js         # Persistent shell (header, content area, status bar)
-│   ├── components.js     # Design system (colors, box-drawing, widgets)
-│   ├── home.js           # Home dashboard (spotlight, trending, latest)
-│   ├── search.js         # Search screen with history & suggestions
-│   ├── detail.js         # Anime detail view with episode list
-│   └── player.js         # Stream quality selector & player launcher
-└── utils/
-    ├── config.js          # Persistent config (~/.aniex/config.json)
-    ├── image.js           # Sixel image rendering via chafa
-    └── player.js          # Video player launcher (mpv/VLC)
+ani-ex/
+├── package.json              # Project manifest & scripts
+├── .gitignore                # Git ignore rules
+├── README.md                 # User-facing documentation
+├── PRD.md                    # Product requirements & design decisions
+├── LICENSE                   # MIT License
+├── CONTRIBUTING.md           # Contribution guidelines
+│
+├── src/
+│   ├── index.js              # Entry point, screen manager, navigation stack
+│   │
+│   ├── api/
+│   │   ├── provider.js       # Unified data provider (AniList + AnimeGarden)
+│   │   └── torrent.js        # WebTorrent streaming client
+│   │
+│   ├── ui/
+│   │   ├── components.js     # Design system (colors, box-drawing, widgets)
+│   │   ├── layout.js         # Main layout shell (header, content, status bar)
+│   │   ├── home.js           # Home screen (spotlights, trending, latest)
+│   │   ├── search.js         # Search results screen
+│   │   ├── detail.js         # Anime detail & episode list screen
+│   │   └── player.js         # Player selection & stream source picker
+│   │
+│   └── utils/
+│       ├── config.js         # Persistent config (~/.aniex/config.json)
+│       ├── image.js          # Image rendering via chafa
+│       ├── player.js         # mpv/VLC launcher with torrent support
+│       └── proxy.js          # Local HTTP proxy for HLS stream decoding
+│
+└── tests/
+    └── test-api.mjs          # API integration tests (npm test)
 ```
 
 ### Layer Overview
@@ -236,9 +250,9 @@ src/
 | Layer | Files | Responsibility |
 |:---|:---|:---|
 | **Entry & Routing** | `index.js` | Navigation stack, screen lifecycle, resize handling |
-| **API** | `api/provider.js` | AnimePahe search, episode fetching, stream resolution |
+| **API** | `api/provider.js`, `api/torrent.js` | AniList metadata, AnimeGarden magnets, WebTorrent streaming |
 | **UI** | `ui/*.js` | Terminal rendering, layout, components, keyboard navigation |
-| **Utils** | `utils/*.js` | Config persistence, image rendering, player spawning |
+| **Utils** | `utils/*.js` | Config persistence, image rendering, player spawning, proxy |
 
 ### Data Flow
 
@@ -250,10 +264,10 @@ graph LR
     B -->|Select episode| D[Player Screen]
     D -->|Launch| E[mpv / VLC]
     
-    F[AnimePahe API] -.->|search, episodes, streams| B
-    F -.->|home data| A
-    F -.->|search| C
-    G[chafa] -.->|Sixel art| A
+    F[AniList API] -.->|search, episodes, home data| A
+    G[AnimeGarden API] -.->|magnet links| D
+    H[WebTorrent] -.->|localhost stream| E
+    I[chafa] -.->|Sixel art| A
 ```
 
 ## Terminal Recommendations
@@ -297,11 +311,11 @@ Please see our [Contribution Guidelines](CONTRIBUTING.md) for more details on ho
 
 ## License
 
-This project is licensed under the **GNU General Public License v3.0** — see the [LICENSE](LICENSE) file for details.
+This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
 
 ## Disclaimer
 
-ANI-EX is a tool for personal use. It does not host or distribute any anime content. All streams are fetched from third-party providers. Please support the official anime industry by purchasing licensed content.
+ANI-EX is a tool for personal use. It does not host or distribute any anime content. All streams are fetched from third-party providers via torrent. Please support the official anime industry by purchasing licensed content.
 
 ---
 
