@@ -242,17 +242,21 @@ export async function showDetailScreen(layout, navigate, data = {}) {
 
   // ─── Event Handlers ───────────────────────────────────────────
   episodeList.on('select', (item, index) => {
-    const text = item.getText();
-    const match = text.match(/Episode\s+([\d.]+)/);
-    if (!match) return;
-
     const selectedEp = episodes[index] || {};
+    let epNum = selectedEp.episodeString || selectedEp.number;
+    if (!epNum) {
+      const text = (item?.getText ? item.getText() : '') || item?.content || '';
+      const match = text.match(/Episode\s+([\d.]+)/);
+      epNum = match ? match[1] : String(index + 1);
+    }
+
+    const resolvedName = data.animeName || animeMeta?.name || animeMeta?.englishName || 'Unknown';
 
     cleanupDetail();
     navigate('player', {
       showId: data.showId,
-      animeName: data.animeName || 'Unknown',
-      episodeNumber: match[1],
+      animeName: resolvedName,
+      episodeNumber: String(epNum),
       mode: currentMode,
       subEpisodes: data.subEpisodes,
       dubEpisodes: data.dubEpisodes,

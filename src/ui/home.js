@@ -17,7 +17,7 @@ const CARD_GAP = 1;
 
 // ─── Tips ────────────────────────────────────────────────────────
 const TIPS = [
-  'Press / anywhere to quick-search anime on AnimePahe',
+  'Press / anywhere to quick-search anime',
   'Use arrow keys to browse, Enter to select',
   'Press Tab to toggle SUB/DUB mode in episode view',
   'Press r to refresh the current screen',
@@ -255,10 +255,10 @@ export async function showHomeScreen(layout, navigate, data = {}) {
         '',
         `  {${COLORS.error}-fg}{bold}${BOX.cross2} Connection Failed{/}`,
         '',
-        `  {${COLORS.textDim}-fg}Could not reach Animetsu API.{/}`,
+        `  {${COLORS.textDim}-fg}Could not reach AniList API.{/}`,
         `  {${COLORS.textDim}-fg}Check your internet connection.{/}`,
         '',
-        `  {${COLORS.textMuted}-fg}Press {bold}{${COLORS.accent}-fg}/{/}{${COLORS.textMuted}-fg} to search manually on Animetsu{/}`,
+        `  {${COLORS.textMuted}-fg}Press {bold}{${COLORS.accent}-fg}/{/}{${COLORS.textMuted}-fg} to search manually{/}`,
       ].join('\n'),
     });
     screen.key(['/'], () => {

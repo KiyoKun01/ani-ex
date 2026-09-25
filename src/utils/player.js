@@ -48,7 +48,7 @@ export async function launchPlayer(streamUrl, title = 'Anime Episode', options =
 
   if (options.type === 'torrent') {
     // It's a magnet link, start the local torrent server
-    const torrentRes = await streamTorrent(streamUrl);
+    const torrentRes = await streamTorrent(streamUrl, options.episodeNumber);
     proxiedUrl = torrentRes.url;
     torrent = torrentRes.torrent;
   } else {

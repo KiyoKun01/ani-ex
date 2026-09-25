@@ -63,7 +63,7 @@ export async function showPlayerScreen(layout, navigate, data = {}) {
   screen.render();
 
   try {
-    const streams = await getPlayableStreams(data.showId, String(data.episodeNumber), data.mode || 'sub', data.providerName, data.consumetId);
+    const streams = await getPlayableStreams(data.showId, String(data.episodeNumber), data.mode || 'sub', data.providerName, data.consumetId, data.animeName);
     spinner.destroy();
 
     if (streams.length === 0) {
@@ -161,6 +161,7 @@ export async function showPlayerScreen(layout, navigate, data = {}) {
           subtitles: selected.subtitles || null,
           type: selected.type,
           preferredPlayer: currentPlayer,
+          episodeNumber: data.episodeNumber,
         });
 
         statusBox.destroy();
