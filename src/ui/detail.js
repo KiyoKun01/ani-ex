@@ -242,6 +242,8 @@ export async function showDetailScreen(layout, navigate, data = {}) {
 
   // ─── Event Handlers ───────────────────────────────────────────
   episodeList.on('select', (item, index) => {
+    if (!episodes || episodes.length === 0) return;
+
     const selectedEp = episodes[index] || {};
     let epNum = selectedEp.episodeString || selectedEp.number;
     if (!epNum) {

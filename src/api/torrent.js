@@ -70,7 +70,7 @@ function findEpisodeFile(files, epNum) {
   const p2 = String(num);
   
   const regexes = [
-    new RegExp(`(?:e|ep|episode)[^0-9]*0*${p2}(?:[^0-9]|$)`, 'i'),
+    new RegExp(`(?<![a-zA-Z])(?:episode|ep|e)[\\s._-]*0*${p2}(?:[^0-9]|$)`, 'i'),
     new RegExp(`[\\[\\s_-]0*${p2}[\\]\\s_.-]`, 'i'),
   ];
 
@@ -113,7 +113,8 @@ export function streamTorrent(magnetUrl, episodeNumber = null) {
       currentServer.listen(0, () => {
         const port = currentServer.address().port;
         const relativePath = file.path.replace(/\\/g, '/');
-        const streamUrl = `http://127.0.0.1:${port}/webtorrent/${torrent.infoHash}/${encodeURI(relativePath)}`;
+        const encodedPath = relativePath.split('/').map(segment => encodeURIComponent(segment)).join('/');
+        const streamUrl = `http://127.0.0.1:${port}/webtorrent/${torrent.infoHash}/${encodedPath}`;
 
         resolve({
           url: streamUrl,
