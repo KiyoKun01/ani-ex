@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://github.com/KiyoKun01/ani-ex/pulls"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs Welcome"></a>
-  <a href="https://github.com/KiyoKun01/ani-ex/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/version-1.0.0-blue.svg" alt="Version"></a>
+  <a href="https://github.com/KiyoKun01/ani-ex/releases/tag/v1.2.0"><img src="https://img.shields.io/badge/version-1.2.0-blue.svg" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License"></a>
   <br>
   <img src="https://img.shields.io/badge/runtime-node.js-brightgreen.svg" alt="Node.js">
@@ -240,9 +240,6 @@ ani-ex/
 │       ├── image.js          # Image rendering via chafa
 │       ├── player.js         # mpv/VLC launcher with torrent support
 │       └── proxy.js          # Local HTTP proxy for HLS stream decoding
-│
-└── tests/
-    └── test-api.mjs          # API integration tests (npm test)
 ```
 
 ### Layer Overview
