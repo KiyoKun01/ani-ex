@@ -1,16 +1,19 @@
 {
   "name": "ani-ex",
-  "version": "1.2.0",
-  "description": "Anime website-style TUI for watching anime in the terminal",
+  "version": "2.0.0",
+  "description": "Anime website-style TUI & headless CLI for streaming and downloading anime directly from your terminal",
   "main": "src/index.js",
   "type": "module",
   "bin": {
     "ani-ex": "src/index.js"
   },
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "node tests/test-api.mjs"
+    "test": "node tests/test-tui.mjs && node tests/test-api.mjs"
   },
   "keywords": [
     "anime",
@@ -18,12 +21,20 @@
     "tui",
     "terminal",
     "streaming",
-    "torrent"
+    "termux"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KiyoKun01/ani-ex.git"
+  },
+  "homepage": "https://github.com/KiyoKun01/ani-ex#readme",
+  "bugs": {
+    "url": "https://github.com/KiyoKun01/ani-ex/issues"
+  },
   "dependencies": {
-    "got-scraping": "^4.2.1",
-    "neo-blessed": "^0.2.0",
-    "webtorrent": "^3.0.21"
+    "axios": "^1.7.9",
+    "cheerio": "^1.0.0",
+    "neo-blessed": "^0.2.0"
   }
 }

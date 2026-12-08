@@ -1,183 +1,164 @@
 #!/usr/bin/env node
-// ─── ANI-ME-CLI ─────────────────────────────────────────────────
-// Anime streaming TUI — Entry point & Screen Manager
-//
-// Manages navigation stack and screen lifecycle.
-// Screens: Home → Search → Detail → Player
-
-// Force truecolor mode to prevent neo-blessed from using the 256-color palette,
-// which gets overwritten by Sixel graphics in many terminal emulators (like Windows Terminal),
-// causing text to become black or invisible after resizing or drawing images.
-process.env.COLORTERM = 'truecolor';
+// ─── ANI-EX ──────────────────────────────────────────────────────
+// Website-style anime streaming TUI & headless CLI
+// Views: Home Grid -> Search -> Details (+ Episodes/Streams) -> Queue
 
 import { createLayout } from './ui/layout.js';
 import { showHomeScreen } from './ui/home.js';
 import { showSearchScreen } from './ui/search.js';
 import { showDetailScreen } from './ui/detail.js';
-import { showPlayerScreen } from './ui/player.js';
+import { showQueueScreen } from './ui/queueView.js';
+import { stopProxy } from './utils/proxy.js';
 
-// ─── Navigation Stack ────────────────────────────────────────────
+// Parse CLI arguments before initializing blessed so headless mode stays clean
+const rawArgs = process.argv.slice(2);
+const CLI_COMMANDS = new Set(['search', 'info', 'dl', 'download', 'watch', 'history', 'config', 'help']);
+
+const tuiArgs = [];
+let hasCliAction = false;
+for (let i = 0; i < rawArgs.length; i++) {
+  const a = rawArgs[i];
+  if (a === '--no-images') {
+    process.env.ANIEX_NO_IMAGES = '1';
+  } else if (a === '--no-anim') {
+    process.env.ANIEX_NO_ANIM = '1';
+  } else if (a === '--api' && i + 1 < rawArgs.length) {
+    process.env.ANIVAULT_API_URL = rawArgs[++i];
+  } else if (a.startsWith('--api=')) {
+    process.env.ANIVAULT_API_URL = a.slice(6);
+  } else {
+    tuiArgs.push(a);
+    if (i === 0 && (CLI_COMMANDS.has(a) || a === '-h' || a === '--help' || a === '-v' || a === '--version')) {
+      hasCliAction = true;
+    }
+  }
+}
+
+if (hasCliAction || tuiArgs.length > 0) {
+  const { runCli } = await import('./cli.js');
+  const code = await runCli(tuiArgs);
+  process.exit(code);
+}
+
+// Enable truecolor & xterm-256color capability even on Windows consoles where TERM=dumb
+process.env.COLORTERM = 'truecolor';
+if (!process.env.TERM || process.env.TERM === 'dumb') {
+  process.env.TERM = 'xterm-256color';
+}
+
 const history = [];
 let currentScreen = null;
 let currentData = null;
+let lastDetailData = null;
 
-/**
- * Clean up screen-level key listeners from the blessed screen
- * to prevent event handler stacking across navigations
- */
-function cleanupKeyListeners(screen) {
-  const screenKeys = ['/', 'b', 'h', 'left', 'right', 'up', 'down', 'enter', 'tab', 'r'];
-  screenKeys.forEach(key => {
-    screen.removeAllListeners(`key ${key}`);
-  });
-}
+const layout = createLayout();
 
-/**
- * Navigate to a screen, pushing current onto history
- * @param {string} screenName - 'home' | 'search' | 'detail' | 'player'
- * @param {object} data - Screen-specific data
- */
-function navigate(screenName, data = {}) {
-  // Save current screen to history for back navigation
-  if (currentScreen && screenName !== currentScreen) {
-    history.push({ screen: currentScreen, data: currentData });
-  }
-
+function mountView(screenName, data = {}) {
   currentScreen = screenName;
   currentData = data;
+  if (screenName === 'detail' && data?.showId) {
+    lastDetailData = data;
+  }
 
-  // Remove previous screen-level key listeners to prevent stacking
-  cleanupKeyListeners(layout.screen);
+  layout.clearView();
 
-  // Wipe the entire terminal to clear raw image pixels (chafa writes
-  // directly to the terminal, bypassing blessed's internal buffer).
-  // \x1b[0m ensures we reset attributes so we don't clear with a white background!
-  process.stdout.write('\x1b[0m\x1b[2J\x1b[3J\x1b[H');
-  layout.screen.program.clear();
-  layout.screen.clearRegion(0, layout.screen.width, 0, layout.screen.height);
-  
-  // CRITICAL: Force Blessed to completely drop its diff cache and redraw everything
-  // without messing up internal color attributes!
-  layout.screen.realloc();
-
-  // Route to the correct screen
   switch (screenName) {
     case 'home':
-      history.length = 0;
-      showHomeScreen(layout, navigate);
+      showHomeScreen(layout, navigate, data);
       break;
-
     case 'search':
       showSearchScreen(layout, navigate, data);
       break;
-
     case 'detail':
       showDetailScreen(layout, navigate, data);
       break;
-
-    case 'player':
-      showPlayerScreen(layout, navigate, data);
+    case 'queue':
+      showQueueScreen(layout, navigate, data);
       break;
-
     default:
-      showHomeScreen(layout, navigate);
+      showHomeScreen(layout, navigate, {});
   }
 }
 
-/**
- * Go back to previous screen in history
- */
+function navigate(screenName, data = {}) {
+  if (currentScreen && screenName !== currentScreen) {
+    history.push({ screen: currentScreen, data: currentData });
+  }
+  if (screenName === 'home') {
+    history.length = 0;
+  }
+  mountView(screenName, data);
+}
+
 function goBack() {
   if (history.length > 0) {
     const prev = history.pop();
-    currentScreen = prev.screen;
-    currentData = prev.data;
-    cleanupKeyListeners(layout.screen);
-
-    // Wipe raw terminal pixels (same as navigate)
-    process.stdout.write('\x1b[0m\x1b[2J\x1b[3J\x1b[H');
-    layout.screen.program.clear();
-    layout.screen.clearRegion(0, layout.screen.width, 0, layout.screen.height);
-    layout.screen.realloc();
-
-
-    switch (prev.screen) {
-      case 'home':
-        showHomeScreen(layout, navigate, { fromBack: true });
-        break;
-      case 'search':
-        showSearchScreen(layout, navigate, prev.data);
-        break;
-      case 'detail':
-        showDetailScreen(layout, navigate, prev.data);
-        break;
-      case 'player':
-        showPlayerScreen(layout, navigate, prev.data);
-        break;
-    }
+    const nextData = prev.screen === 'home' ? { ...prev.data, fromBack: true } : prev.data;
+    mountView(prev.screen, nextData);
   } else {
-    navigate('home', { fromBack: true });
+    mountView('home', { fromBack: true });
   }
 }
 
-// ─── Initialize App ──────────────────────────────────────────────
-const layout = createLayout();
-
-// Expose goBack on layout so individual screens can call layout.goBack()
 layout.goBack = goBack;
-
-// Register persistent global keybindings
-// 'r' to refresh current screen
-layout.screen.key(['r'], () => {
-  navigate(currentScreen, currentData);
+layout.setThemeChangeHook(() => {
+  if (currentScreen) mountView(currentScreen, currentScreen === 'home' ? { ...currentData, fromBack: true } : currentData);
 });
 
-// ─── Resize Handler (Gemini CLI approach: full re-render) ────────
-// Instead of patching positions on resize, completely rebuild the
-// current screen from scratch with the new terminal dimensions.
-// This mirrors the Gemini CLI's React/Ink pattern where a terminal
-// size change triggers a full component tree re-render.
+process.on('exit', stopProxy);
+
+function isInputFocused() {
+  const focused = layout.screen.focused;
+  return Boolean(focused && (focused.type === 'textbox' || focused._isInput));
+}
+
+layout.screen.key(['1'], () => {
+  if (layout.isModalBlocking() || isInputFocused()) return;
+  if (currentScreen !== 'home') navigate('home', { fromBack: true });
+});
+
+layout.screen.key(['2'], () => {
+  if (layout.isModalBlocking() || isInputFocused()) return;
+  if (currentScreen !== 'search') navigate('search', {});
+});
+
+layout.screen.key(['3'], () => {
+  if (layout.isModalBlocking() || isInputFocused()) return;
+  if (currentScreen !== 'detail' && lastDetailData) navigate('detail', lastDetailData);
+});
+
+layout.screen.key(['4'], () => {
+  if (layout.isModalBlocking() || isInputFocused()) return;
+  if (currentScreen !== 'queue') navigate('queue', {});
+});
+
+layout.screen.key(['r'], () => {
+  if (layout.isModalBlocking() || isInputFocused()) return;
+  if (currentScreen === 'home') mountView('home', { forceRefresh: true });
+  else mountView(currentScreen, currentData);
+});
+
 let resizeTimer = null;
+let pendingResizeRemount = false;
+
+layout.onModalClosed(() => {
+  if (!pendingResizeRemount || !currentScreen) return;
+  pendingResizeRemount = false;
+  const resizeData = currentScreen === 'home' ? { ...currentData, fromBack: true } : currentData;
+  mountView(currentScreen, resizeData);
+});
+
 layout.screen.on('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     if (!currentScreen) return;
-
-    // Clean up existing key listeners to prevent stacking
-    cleanupKeyListeners(layout.screen);
-
-    // Full terminal wipe to clear any raw pixel artifacts
-    // (chafa images write directly to stdout, bypassing blessed)
-    console.clear();
-    process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
-
-    // Force blessed to redraw its entire internal buffer to the physical screen
-    // by marking all lines as dirty.
-    if (layout.screen.lines) {
-      layout.screen.lines.forEach(line => { line.dirty = true; });
+    if (layout.screen._activeModal || layout.screen._helpModal) {
+      pendingResizeRemount = true;
+      return;
     }
-
-    // Re-render current screen preserving state
-    switch (currentScreen) {
-      case 'home':
-        // Use fromBack: true to rebuild from cached data (no re-fetch)
-        showHomeScreen(layout, navigate, { fromBack: true });
-        break;
-      case 'search':
-        showSearchScreen(layout, navigate, currentData);
-        break;
-      case 'detail':
-        showDetailScreen(layout, navigate, currentData);
-        break;
-      case 'player':
-        showPlayerScreen(layout, navigate, currentData);
-        break;
-      default:
-        showHomeScreen(layout, navigate);
-    }
-  }, 150); // 150ms debounce prevents rebuild storms during active dragging
+    const resizeData = currentScreen === 'home' ? { ...currentData, fromBack: true } : currentData;
+    mountView(currentScreen, resizeData);
+  }, 80);
 });
 
-// ─── Startup ─────────────────────────────────────────────────────
-console.clear();
-navigate('home');
+navigate('home', {});

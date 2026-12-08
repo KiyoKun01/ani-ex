@@ -1,321 +1,312 @@
 <p align="center">
-  <a href="https://github.com/KiyoKun01/ani-ex/pulls"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs Welcome"></a>
-  <a href="https://github.com/KiyoKun01/ani-ex/releases/tag/v1.2.0"><img src="https://img.shields.io/badge/version-1.2.0-blue.svg" alt="Version"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License"></a>
-  <br>
-  <img src="https://img.shields.io/badge/runtime-node.js-brightgreen.svg" alt="Node.js">
-  <img src="https://img.shields.io/badge/os-windows-brightgreen.svg" alt="Windows">
-  <br>
-  <a href="https://github.com/KiyoKun01"><img src="https://img.shields.io/badge/lead-KiyoKun-lightblue.svg" alt="Lead KiyoKun"></a>
-</p>
-
-<h1 align="center">
-  ANI-EX
-</h1>
-
-<p align="center">
-  <strong>Anime streaming TUI — watch anime directly from your terminal.</strong>
+  <img src="assets/ani-ex-wordmark.svg" alt="ani-ex - Terminal Anime Streaming TUI and Headless CLI" width="320">
 </p>
 
 <p align="center">
-  A premium, feature-rich terminal user interface for browsing, searching, and streaming anime.<br/>
-  Built with <a href="https://github.com/embark-theme/neo-blessed">neo-blessed</a>, powered by <a href="https://anilist.co">AniList</a> + <a href="https://github.com/yjl9903/AnimeGarden">AnimeGarden</a> + <a href="https://github.com/webtorrent/webtorrent">WebTorrent</a>.
+  <strong>Website-style Anime Streaming TUI &amp; Headless CLI - right inside your terminal.</strong>
 </p>
 
-## Demo
+<p align="center">
+  <a href="#quick-install">Quick Install</a> &middot;
+  <a href="#screenshots">Screenshots</a> &middot;
+  <a href="#features">Features</a> &middot;
+  <a href="#usage">Usage</a> &middot;
+  <a href="#keybindings-tui">Keybindings</a> &middot;
+  <a href="#architecture">Architecture</a>
+</p>
 
-https://github.com/user-attachments/assets/08a74126-71aa-467e-8ac9-84b8f4ceeb18
+<p align="center">
+  <a href="https://github.com/KiyoKun01/ani-ex/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/version-v2.0.0-4682B4.svg" alt="Release v2.0.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-318fb5.svg" alt="MIT License"></a>
+  <a href="https://github.com/KiyoKun01/ani-ex/pulls"><img src="https://img.shields.io/badge/PRs-welcome-318fb5.svg" alt="PRs Welcome"></a>
+  <img src="https://img.shields.io/badge/runtime-node.js_18+-323A52.svg" alt="Node.js 18+">
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Termux-4682B4.svg" alt="Cross-Platform">
+</p>
+
+<p align="center">
+  Instant HTTP HLS &amp; MP4 streaming across Windows, Linux, macOS, and Android Termux.
+</p>
+
+<p align="center">
+  <img src="assets/ani-ex-banner.png" alt="ani-ex Home screen featuring Sixel HD anime poster grid" width="840">
+</p>
 
 ---
 
-## Table of Contents
+## Screenshots
 
-- [Features](#features)
-- [Prerequisites](#prerequisites)
-- [Installation](#installation)
-  - [1. Install Scoop](#1-install-scoop-if-not-already-installed)
-  - [2. Install dependencies via Scoop](#2-install-dependencies-via-scoop)
-  - [3. Clone and install](#3-clone-and-install)
-  - [4. Run](#4-run)
-  - [Global Installation (optional)](#global-installation-optional)
-- [Usage](#usage)
-  - [Navigation Flow](#navigation-flow)
-- [Keybindings](#keybindings)
-  - [Global](#global)
-  - [Home Screen](#home-screen)
-  - [Search Screen](#search-screen)
-  - [Detail Screen](#detail-screen)
-  - [Player Screen](#player-screen)
-- [Architecture](#architecture)
-  - [Layer Overview](#layer-overview)
-  - [Data Flow](#data-flow)
-- [Terminal Recommendations](#terminal-recommendations)
-  - [Recommended Terminals](#recommended-terminals)
-- [Configuration](#configuration)
-- [Contributing](#contributing)
-- [License](#license)
-- [Disclaimer](#disclaimer)
+<p align="center">
+  <img src="assets/ani-ex-search.png" alt="ani-ex Catalog Search view with live Naruto search results" width="840">
+  <br><sub><strong>Catalog Search</strong> - instant AniList/MAL lookup with aired/sub counts, ratings, format tags, and keyboard selection.</sub>
+</p>
+
+<p align="center">
+  <img src="assets/ani-ex-details.png" alt="ani-ex Series Details view for Frieren with Sixel HD poster, episodes, and streams" width="840">
+  <br><sub><strong>Series Details &amp; Streams</strong> - Sixel HD portrait poster, synopsis, episode list, and live HLS/MP4 sources.</sub>
+</p>
+
+---
+
+## Quick Install
+
+Copy and run the one-line installer for your platform (installs dependencies cleanly if missing and links `ani-ex` globally):
+
+### Windows (PowerShell)
+```powershell
+irm https://raw.githubusercontent.com/KiyoKun01/ani-ex/main/install.ps1 | iex
+```
+<sub>Inspect script: <a href="install.ps1"><code>install.ps1</code></a> &middot; Run from a normal user folder (not <code>C:\Windows\System32</code>). Uses <code>scoop</code> or <code>winget</code> when available.</sub>
+
+### Linux / macOS / Android Termux
+```bash
+curl -fsSL https://raw.githubusercontent.com/KiyoKun01/ani-ex/main/install.sh | bash
+```
+<sub>Inspect script: <a href="install.sh"><code>install.sh</code></a> &middot; Auto-detects <code>apt</code>, <code>pacman</code>, <code>dnf</code>, <code>brew</code>, and Termux <code>pkg</code>.</sub>
+
+### Direct via Node.js (`npx` / `npm`)
+If you already have **Node.js 18+** and **Git** installed:
+
+```bash
+# Try immediately without installing
+npx github:KiyoKun01/ani-ex
+
+# Or install globally in one command
+npm install -g git+https://github.com/KiyoKun01/ani-ex.git
+```
+
+Then run `ani-ex` anywhere!
+
+<details>
+<summary><strong>Manual Install &amp; Platform Notes (Scoop, Homebrew, Linux, Termux, Bun)</strong></summary>
+
+#### Prerequisites
+| Dependency | Purpose | Required |
+|:---|:---|:---:|
+| **Node.js** (v18+) | JavaScript runtime | Yes |
+| **mpv** / **VLC** / **IINA** / **mpv-android** | Video playback (streams) | Yes (for watching) |
+| **ffmpeg** | Remuxing HLS downloads to `.mp4` cleanly | Recommended |
+| **chafa** | Terminal poster art (Sixel HD default) | Optional |
+
+#### Manual Clone by Platform
+```powershell
+# Windows (PowerShell + Scoop)
+scoop install nodejs mpv chafa ffmpeg git
+git clone https://github.com/KiyoKun01/ani-ex "$env:USERPROFILE\ani-ex"
+cd "$env:USERPROFILE\ani-ex"
+npm install && npm link
+```
+
+```bash
+# Linux (choose your package manager)
+sudo apt update && sudo apt install -y nodejs npm git mpv chafa ffmpeg   # Ubuntu/Debian
+sudo pacman -S nodejs npm git mpv chafa ffmpeg                         # Arch
+sudo dnf install nodejs npm git mpv chafa ffmpeg                       # Fedora
+
+git clone https://github.com/KiyoKun01/ani-ex ~/ani-ex
+cd ~/ani-ex && npm install && npm link   # or: sudo npm install -g .
+```
+
+```bash
+# macOS (Homebrew) - also auto-detects IINA or VLC
+brew install node git mpv chafa ffmpeg
+git clone https://github.com/KiyoKun01/ani-ex ~/ani-ex
+cd ~/ani-ex && npm install && npm link
+```
+
+```bash
+# Android (Termux) - pair with mpv-android or VLC for Android
+pkg update && pkg upgrade -y
+pkg install -y nodejs-lts git mpv ffmpeg chafa
+termux-setup-storage   # optional: saves downloads to shared Downloads/ani-ex
+git clone https://github.com/KiyoKun01/ani-ex ~/ani-ex
+cd ~/ani-ex && npm install && npm link
+```
+
+#### Note on `bun link` vs `npm link`
+With **Bun**, run `bun link` **with no package name** inside the cloned `ani-ex` folder (`bun link ani-ex` only links into another project):
+```bash
+cd ani-ex && bun install && bun link
+```
+
+</details>
 
 ---
 
 ## Features
 
-- **Rich Home Dashboard** — Spotlight carousel, trending anime, and latest releases with auto-rotating highlights
-- **Sixel Image Rendering** — Anime poster art rendered directly in the terminal via [chafa](https://hpjansson.org/chafa/) with intelligent caching
-- **Instant Search** — Search AniList's full catalog with recent search history and top airing suggestions
-- **Episode Browser** — Detailed anime info panel with episode lists, genre tags, and SUB/DUB toggle
-- **Torrent Streaming** — Stream episodes via [WebTorrent](https://webtorrent.io/) in [mpv](https://mpv.io/) (default) or [VLC](https://www.videolan.org/) — no Cloudflare issues
-- **Premium Design** — Deep purple/indigo color palette, gradient accents, box-drawing UI, and smooth animations
-- **Keyboard-First Navigation** — Full vim-style navigation with contextual status bar hints
-- **Responsive Layout** — Full re-render on terminal resize with no visual artifacts
-- **Persistent Config** — Player preference and search history saved to `~/.aniex/config.json`
+- **Fluid Website Poster Grid (`1 Home`)** - Portrait `2:3` **Sixel HD** posters (`chafa`) with zero-flicker cursor highlight, automatic window-resize column/row scaling, and infinite auto-load catalog pagination (`All` / `Sub` / `Dub` / `Trending` / `Random`).
+- **Instant HTTP Streaming (Embedded Anivault-API)** - Streams HLS (`.m3u8` + `.vtt` subtitles) and direct `.mp4` mirrors via `MegaPlay Direct`, `Anikoto`, `AnimeHeaven`, and `DesiDub` (Hindi/regional audio) through a built-in local HTTP proxy.
+- **Optional Self-Hosted Backend** - Runs cleanly offline-from-proxy out of the box, or points to your own remote instance via `ANIVAULT_API_URL` or `~/.aniex/config.json`.
+- **Continue Watching & Episode Progress** - Persists watch progress in `~/.aniex/history.json` with a top **Continue Watching** strip on Home and `[✓]` / `[▶ Last]` episode markers in Details.
+- **In-Place Playback & Queue Downloads** - Step straight to next (`n` / `]`) or previous (`[` / `P`) episodes without leaving Details, or press `d` to queue background HLS/MP4 + `.vtt` downloads in `4 Queue` (plus headless `ani-ex dl`).
+- **Fast Startup & Low Footprint** - Stale-while-revalidate Home catalog cache, pooled async poster rendering, switchable **Text Only** (`off`) image mode, and 3 curated themes (`Tokyo Slate`, `Hermes Mono`, `Catppuccin Velvet`) selectable anytime with `:`.
+- **Cross-Platform Players & Controls** - Auto-detects `mpv`, `IINA`, `VLC`, `mpv-android`, and `VLC Android` intents on Termux; supports Arrow keys, mouse, Vim navigation (`hjkl`, `g`/`G`), and an interactive `[?]` help modal.
 
-## Prerequisites
-
-| Dependency | Purpose | Required |
-|:---|:---|:---:|
-| [Node.js](https://nodejs.org/) (v18+) | JavaScript runtime | Yes |
-| [Scoop](https://scoop.sh/) | Windows package manager (for installing tools) | Yes |
-| [mpv](https://mpv.io/) | Video player (default) | Yes* |
-| [VLC](https://www.videolan.org/) | Video player (fallback) | Optional |
-| [chafa](https://hpjansson.org/chafa/) | Terminal image rendering (Sixel) | Optional |
-
-> \* At least one video player (mpv or VLC) is required for playback.  
-> chafa is optional but **highly recommended** for poster art in the home screen.
-
-## Installation
-
-### 1. Install Scoop (if not already installed)
-
-Open PowerShell and run:
-
-```powershell
-Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
-Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
-```
-
-### 2. Install dependencies via Scoop
-
-```powershell
-# Install Node.js runtime
-scoop install nodejs
-
-# Install chafa for terminal anime posters
-scoop bucket add extras
-scoop install chafa
-
-# Install video player (at least one is required)
-scoop install mpv     # Recommended
-scoop install vlc     # Optional fallback
-```
-
-### 3. Clone and install
-
-```powershell
-git clone https://github.com/KiyoKun01/ani-ex
-cd ani-ex
-npm install
-```
-
-### 4. Run
-
-```powershell
-npm start
-```
-
-Or run directly:
-
-```powershell
-node src/index.js
-```
-
-### Global Installation (optional but recommended)
-
-To install `ani-ex` as a global command:
-
-```powershell
-npm link
-```
-
-Then run from anywhere:
-
-```powershell
-ani-ex
-```
+---
 
 ## Usage
 
-Launch the app and you'll land on the **Home** screen with three sections:
-
-| Section | Description |
-|:---|:---|
-| **Spotlight** | Auto-rotating featured anime with poster art and synopsis |
-| **Trending Now** | Horizontally scrollable grid of popular anime cards |
-| **Latest Releases** | Recently aired episodes with episode numbers |
-
-Use arrow keys to navigate between sections and cards, press **Enter** to view details, or press **/** to jump into search.
-
-### Navigation Flow
-
+### Interactive TUI
+```bash
+ani-ex
 ```
-Home --> Search --> Detail --> Player
-  ^        ^         ^
-  |________|_________|  (press b to go back)
+Optional launch flags:
+- `ani-ex --no-images` - Text Only poster cards (ideal over SSH or slow terminals)
+- `ani-ex --no-anim` - Preserved compatibility flag (TUI already renders without idle ticker loops)
+- `ani-ex --api https://your-anivault-api.up.railway.app` - Override Anivault-API base URL
+
+### Headless CLI Mode (Servers / Automation / Media Stacks)
+```bash
+# Search catalog
+ani-ex search "Frieren"
+ani-ex search "Naruto" --json
+
+# Inspect metadata & episode count (by AniList ID or title)
+ani-ex info 154587
+
+# Download episode(s) directly without TUI
+ani-ex dl "Frieren" --ep 1 --type sub
+ani-ex dl 20 --ep 1-12 --type dub --quality 1080p --out ~/Media/Anime/Naruto
+ani-ex dl "One Piece" --ep 1100,1101 --source animeheaven
+
+# Stream an episode directly in mpv/vlc
+ani-ex watch "Frieren" --ep 5 --type sub --player mpv
+
+# Manage watch history
+ani-ex history
+ani-ex history --clear
+
+# Persist defaults (~/.aniex/config.json)
+ani-ex config --download-dir ~/Anime --player mpv --images sixel
+ani-ex config --images off --theme velvet
+ani-ex config --api-url https://your-anivault-api.up.railway.app
 ```
 
-## Keybindings
+---
+
+## Keybindings (TUI)
 
 ### Global
-
 | Key | Action |
 |:---:|:---|
-| `q` / `Ctrl+C` | Quit application |
-| `/` | Open search / focus search bar |
-| `r` | Refresh current screen |
-| `b` | Go back to previous screen |
+| `?` | Open interactive keybinding cheatsheet |
+| `:` | Open runtime settings (Theme, Sixel HD / Text Only, Player, Audio) |
+| `1` / `2` / `3` / `4` | Switch `Home` / `Search` / `Details` / `Queue` |
+| `/` | Open Search |
+| `r` | Refresh active view (bypasses Home cache) |
+| `b` / `Esc` / `Backspace` | Go back / dismiss modal |
+| `q` / `Ctrl+C` | Quit |
 
-### Home Screen
-
+### `1 Home` (Website Grid)
 | Key | Action |
 |:---:|:---|
-| `Up` `Down` | Navigate between sections (Spotlight > Trending > Latest) |
-| `Left` `Right` | Scroll through anime cards |
-| `Enter` | Select anime, go to Detail screen |
+| `Up` `Down` `Left` `Right` / `hjkl` | Navigate poster grid & Continue Watching strip |
+| `g` / `G` | Jump to first / last card on page |
+| `Tab` | Cycle catalog filter (`All` &rarr; `Sub` &rarr; `Dub` &rarr; `Trending` &rarr; `Random`) |
+| `,` / `.` (`[` / `]`) | Previous / Next catalog page (`< 1/N >`) |
+| `Enter` / `i` / `w` | Open Series Details (or resume from Continue Watching) |
+| `x` | Remove highlighted item from Continue Watching |
 
-### Search Screen
+### `2 Search` &amp; `4 Queue`
+| Screen | Key | Action |
+|:---:|:---:|:---|
+| **Search** | `/` | Focus & edit search query |
+| **Search** | `Up` `Down` + `Enter` | Browse matches & open Details |
+| **Search** | `c` | Clear recent searches |
+| **Queue** | `Tab` | Switch Downloads &harr; History |
+| **Queue** | `c` / `x` | Clear completed jobs / remove selected history item |
 
+### `3 Details` (Metadata + Episodes + Streams)
 | Key | Action |
 |:---:|:---|
-| `/` | Focus search input |
-| `Esc` | Exit search input / unfocus |
-| `Up` `Down` | Navigate results |
-| `Enter` | Select result, go to Detail screen |
-| `c` | Clear search history |
-| `h` | Go to Home |
+| `Up` `Down` / `k` `j` | Browse episodes or stream servers |
+| `Left` `Right` | Switch focus between Episodes and Streams panes |
+| `Enter` | Resolve &amp; launch playback (records Continue Watching) |
+| `n` / `]` and `[` / `P` | Next / Previous episode in place |
+| `f` | Jump to episode number |
+| `i` | Collapse / expand Series Details header |
+| `d` | Queue episode download in background (`4 Queue`) |
+| `Tab` | Toggle `SUB` / `DUB` |
+| `D` | Load Hindi / Regional Dub (`DesiDub`) streams |
+| `p` | Cycle player (`mpv` / `vlc` / `iina` / `mpv-android` / `vlc-android`) |
 
-### Detail Screen
-
-| Key | Action |
-|:---:|:---|
-| `Up` `Down` | Navigate episode list |
-| `Tab` | Toggle SUB / DUB mode |
-| `Enter` | Select episode, go to Player |
-
-### Player Screen
-
-| Key | Action |
-|:---:|:---|
-| `Up` `Down` | Select torrent source |
-| `Enter` | Launch in video player (mpv/VLC) |
-| `p` | Change the default video player (mpv/VLC) |
-
-## Architecture
-
-```
-ani-ex/
-├── package.json              # Project manifest & scripts
-├── .gitignore                # Git ignore rules
-├── README.md                 # User-facing documentation
-├── PRD.md                    # Product requirements & design decisions
-├── LICENSE                   # MIT License
-├── CONTRIBUTING.md           # Contribution guidelines
-│
-├── src/
-│   ├── index.js              # Entry point, screen manager, navigation stack
-│   │
-│   ├── api/
-│   │   ├── provider.js       # Unified data provider (AniList + AnimeGarden)
-│   │   └── torrent.js        # WebTorrent streaming client
-│   │
-│   ├── ui/
-│   │   ├── components.js     # Design system (colors, box-drawing, widgets)
-│   │   ├── layout.js         # Main layout shell (header, content, status bar)
-│   │   ├── home.js           # Home screen (spotlights, trending, latest)
-│   │   ├── search.js         # Search results screen
-│   │   ├── detail.js         # Anime detail & episode list screen
-│   │   └── player.js         # Player selection & stream source picker
-│   │
-│   └── utils/
-│       ├── config.js         # Persistent config (~/.aniex/config.json)
-│       ├── image.js          # Image rendering via chafa
-│       ├── player.js         # mpv/VLC launcher with torrent support
-│       └── proxy.js          # Local HTTP proxy for HLS stream decoding
-```
-
-### Layer Overview
-
-| Layer | Files | Responsibility |
-|:---|:---|:---|
-| **Entry & Routing** | `index.js` | Navigation stack, screen lifecycle, resize handling |
-| **API** | `api/provider.js`, `api/torrent.js` | AniList metadata, AnimeGarden magnets, WebTorrent streaming |
-| **UI** | `ui/*.js` | Terminal rendering, layout, components, keyboard navigation |
-| **Utils** | `utils/*.js` | Config persistence, image rendering, player spawning, proxy |
-
-### Data Flow
-
-```mermaid
-graph LR
-    A[Home Screen] -->|Select anime| B[Detail Screen]
-    A -->|Press /| C[Search Screen]
-    C -->|Select result| B
-    B -->|Select episode| D[Player Screen]
-    D -->|Launch| E[mpv / VLC]
-    
-    F[AniList API] -.->|search, episodes, home data| A
-    G[AnimeGarden API] -.->|magnet links| D
-    H[WebTorrent] -.->|localhost stream| E
-    I[chafa] -.->|Sixel art| A
-```
-
-## Terminal Recommendations
-
-For the best experience, use a terminal that supports:
-
-- **Truecolor** (24-bit color) — Required for the full color palette
-- **Sixel graphics** — Required for poster art rendering
-- **Unicode** — Required for box-drawing characters and icons
-
-### Recommended Terminals
-
-| Terminal | Truecolor | Sixel | Notes |
-|:---|:---:|:---:|:---|
-| **Windows Terminal** | Yes | Yes | Best experience on Windows |
-| **WezTerm** | Yes | Yes | Cross-platform, excellent Sixel support |
-| **Kitty** | Yes | No | Uses its own image protocol |
-| **iTerm2** | Yes | Yes | macOS only |
+---
 
 ## Configuration
 
-ANI-EX stores its configuration at `~/.aniex/config.json`:
+Saved at `~/.aniex/config.json` (and watch progress at `~/.aniex/history.json`):
 
 ```json
 {
   "player": "mpv",
-  "recentSearches": ["Naruto", "One Piece"]
+  "recentSearches": [],
+  "apiUrl": "",
+  "imageProtocol": "sixel",
+  "theme": "tokyo",
+  "defaultAudio": "sub",
+  "downloadDir": ""
 }
 ```
 
 | Key | Values | Default | Description |
 |:---|:---|:---:|:---|
-| `player` | `"mpv"` \| `"vlc"` | `"mpv"` | Preferred video player |
-| `recentSearches` | `string[]` | `[]` | Last 5 search queries |
-
-## Contributing
-
-Contributions are welcome! Since the project is not entirely stable yet and there might still be some bugs, anyone who wants to contribute is highly appreciated.
-
-Please see our [Contribution Guidelines](CONTRIBUTING.md) for more details on how to get started.
-
-## License
-
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
-
-## Disclaimer
-
-ANI-EX is a tool for personal use. It does not host or distribute any anime content. All streams are fetched from third-party providers via torrent. Please support the official anime industry by purchasing licensed content.
+| `player` | `"mpv"` \| `"vlc"` \| `"iina"` \| `"mpv-android"` \| `"vlc-android"` | `"mpv"` | Preferred video player (auto-detected fallback if absent) |
+| `imageProtocol` | `"sixel"` \| `"off"` | `"sixel"` | `sixel` HD poster art (when `chafa` installed) or `off` (Text Only) |
+| `theme` | `"tokyo"` \| `"mono"` \| `"velvet"` | `"tokyo"` | Color palette preset |
+| `defaultAudio` | `"sub"` \| `"dub"` \| `"hindi"` | `"sub"` | Default audio track mode |
+| `apiUrl` | `string` | `""` | Optional external Anivault-API URL (uses embedded engine when empty) |
+| `downloadDir` | `string` | `~/Downloads/ani-ex` | Directory for downloaded episodes (uses Android shared Downloads on Termux) |
 
 ---
 
-<p align="center">
-  <strong>Made by <a href="https://github.com/KiyoKun01">KiyoKun</a></strong>
-</p>
+## Architecture
+
+```
+ani-ex/
+├── package.json
+├── .gitattributes                # Enforces LF line endings for cross-platform #!/usr/bin/env node
+├── install.ps1                   # Windows one-line PowerShell installer
+├── install.sh                    # Linux / macOS / Termux one-line installer
+├── README.md
+├── assets/
+│   ├── ani-ex-logo.svg           # Canonical transparent brand mark (64x64 viewBox)
+│   ├── ani-ex-logo.png           # Straight-alpha 512x512 icon
+│   ├── ani-ex-wordmark.svg       # Custom vector path wordmark + emblem
+│   ├── ani-ex-wordmark.png       # 2x straight-alpha wordmark (960x256)
+│   ├── ani-ex-banner.png         # Home grid showcase banner (transparent shadow)
+│   ├── ani-ex-search.png         # Framed Search screen capture (transparent shadow)
+│   └── ani-ex-details.png        # Framed Details & Streams capture (transparent shadow)
+└── src/
+    ├── index.js                  # Entry point, flag parsing, TUI screen manager
+    ├── cli.js                    # Headless CLI (search, info, dl, watch, history, config)
+    ├── api/
+    │   ├── provider.js           # Unified metadata (AniList/MAL) & Anivault stream provider
+    │   └── anivault/             # Pure-JS Anivault-API engine (Anikoto, MegaPlay, AnimeHeaven, DesiDub, MAL)
+    ├── ui/
+    │   ├── theme.js              # Curated palettes (tokyo/mono/velvet), Unicode BOX glyphs, tag escaping
+    │   ├── poster.js             # Viewport-clipped Sixel HD poster coordinator
+    │   ├── queue.js              # Observable background download job store
+    │   ├── components.js         # Grid metrics, pill badges, modals (Help & Runtime Settings)
+    │   ├── layout.js             # Slim 1-line navbar + keybar and view lifecycle controller
+    │   ├── home.js               # Paginated website poster grid + Continue strip
+    │   ├── search.js             # Full-width catalog search + recent pills
+    │   ├── detail.js             # Post-selection Details + in-place Episodes & Streams
+    │   └── queueView.js          # Downloads progress & Continue Watching history
+    └── utils/
+        ├── config.js             # ~/.aniex/config.json
+        ├── history.js            # ~/.aniex/history.json (Continue Watching)
+        ├── downloader.js         # Direct MP4 & HLS downloader (ffmpeg + pure-Node fallback)
+        ├── image.js              # Async pooled chafa renderer (Sixel HD default, Text Only option)
+        ├── player.js             # Windows/Linux/macOS/Termux player launcher
+        └── proxy.js              # Local HLS, MP4 Range, and SRT->VTT subtitle proxy
+```
+
+---
+
+## License
+
+This project is licensed under the **MIT License** - see [LICENSE](LICENSE).
+
+## Disclaimer
+
+ANI-EX is a personal terminal utility. It does not host or distribute copyrighted video files. All metadata and stream links are resolved dynamically from third-party public sources. Please support creators through official platforms where available.

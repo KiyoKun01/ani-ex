@@ -1,668 +1,919 @@
-// ─── Home Screen ─────────────────────────────────────────────────
-// Premium CLI Home — fetches fresh content on every startup
-// Uses chafa for anime poster rendering in spotlight
+// ─── Clean Website Gallery Home Screen ───────────────────────────
+// Portrait Sixel poster grid (zero flicker on cursor moves), calm OpenCode/Hermes
+// layout spacing, infinite auto-load at catalog end, and resize preservation.
 
 import blessed from 'neo-blessed';
-import { COLORS, BOX, wrapText, createLoadingSpinner } from './components.js';
-import { getHomeData, search } from '../api/provider.js';
-import { renderImage } from '../utils/image.js';
-// ─── Constants ───────────────────────────────────────────────────
-const ACCENT_COLORS = [
-  '#e879f9', '#c084fc', '#a78bfa', '#818cf8', '#38bdf8',
-  '#34d399', '#fbbf24', '#fb923c', '#f472b6', '#2dd4bf',
-];
-const CARD_W = 15;
-const CARD_H = 15;
-const CARD_GAP = 1;
+import {
+  COLORS,
+  BOX,
+  escapeBlessedTags,
+  trunc,
+  wrapText,
+  renderProgressBar,
+  computeGridMetrics,
+  filterCatalogItems,
+  formatCardBadges,
+  createLoadingSpinner,
+  createErrorBox,
+} from './components.js';
+import { createPosterPainter } from './poster.js';
+import { getHomeData, fetchCatalogPage, search } from '../api/provider.js';
+import { getImageProtocol } from '../utils/image.js';
+import { getContinueWatching, removeWatchHistory } from '../utils/history.js';
+import { getConfig } from '../utils/config.js';
 
-// ─── Tips ────────────────────────────────────────────────────────
-const TIPS = [
-  'Press / anywhere to quick-search anime',
-  'Use arrow keys to browse, Enter to select',
-  'Press Tab to toggle SUB/DUB mode in episode view',
-  'Press r to refresh the current screen',
-  'Press b to go back to the previous screen',
-];
+const FILTERS = ['All', 'Sub', 'Dub', 'Trending', 'Random'];
 
-function getGreeting() {
-  const h = new Date().getHours();
-  if (h < 6) return 'Late Night Anime Session';
-  if (h < 12) return 'Good Morning, Otaku!';
-  if (h < 17) return 'Good Afternoon!';
-  if (h < 21) return 'Good Evening, Anime Fan!';
-  return 'Night Owl Mode Activated';
-}
+let cachedViewState = null;
 
-function getRandomTip() {
-  return TIPS[Math.floor(Math.random() * TIPS.length)];
-}
-
-// ─── Helpers ─────────────────────────────────────────────────────
-function trunc(s, n) {
-  if (!s) return ''.padEnd(n);
-  return s.length > n ? s.slice(0, n - 1) + '…' : s.padEnd(n);
-}
-
-// ─── Section Divider ─────────────────────────────────────────────
-function sectionDivider(title, w) {
-  const lineLen = Math.max(0, w - title.length - 2);
-  return `{bold}{${COLORS.accent}-fg} ${title} {/}{${COLORS.borderDim}-fg}${BOX.h.repeat(lineLen)}{/}`;
-}
-
-// ─── Image Caching & State Context ───────────────────────────────
-const activeImages = [];
-let currentScreen = null;
-let renderTimer = null;
-let spotlightTimer = null;
-let cachedState = null;
-
-function cleanupHome() {
-  clearTimeout(renderTimer);
-  clearInterval(spotlightTimer);
-  activeImages.length = 0;
-  if (currentScreen) {
-    currentScreen.removeListener('render', paintAllImages);
-    currentScreen = null;
-  }
-}
-
-function paintAllImages() {
-  if (!currentScreen) return;
-  if (activeImages.length === 0) return;
-
-  // Guard: if home screen boxes have been destroyed (navigated away),
-  // clean up this listener so it doesn't corrupt other screens
-  const firstImg = activeImages[0];
-  if (!firstImg.box.parent) {
-    clearTimeout(renderTimer);
-    activeImages.length = 0;
-    currentScreen.removeListener('render', paintAllImages);
-    currentScreen = null;
-    return;
-  }
-
-  clearTimeout(renderTimer);
-  renderTimer = setTimeout(() => {
-    const prog = currentScreen.program;
-    const rows = currentScreen.height;
-    const cols = currentScreen.width;
-    const sysTop = 3;
-    const sysBottom = rows - 3;
-
-    for (const img of activeImages) {
-      if (!img.art) continue;
-
-      const lpos = img.box.lpos;
-      if (!lpos) continue;
-
-      const parentCard = img.box.parent;
-      if (parentCard && parentCard.hidden) continue;
-
-      const trueAbsTop = lpos.yi;
-      const trueAbsLeft = lpos.xi;
-
-      // Vertical bounds: Sixel cannot be easily clipped. If we draw an image
-      // that extends past the physical bottom of the terminal, Windows Terminal
-      // will scroll the buffer, which corrupts absolute cursor positioning for
-      // everything drawn afterwards (the staircase effect).
-      // Also prevent Sixel from drawing over the header/footer text.
-      if (trueAbsTop < sysTop || trueAbsTop + img.h > sysBottom) continue;
-
-      const contentBox = parentCard ? parentCard.parent : null;
-      let minX = 0, maxX = cols;
-      if (contentBox && contentBox.lpos) {
-        minX = contentBox.lpos.xi;
-        maxX = contentBox.lpos.xl;
-      }
-
-      if (trueAbsLeft < minX || trueAbsLeft + 14 > maxX) continue;
-
-      // Use raw escape sequences to bypass blessed entirely:
-      // 1. Position cursor at image origin (1-based for VT)
-      // 2. Write Sixel data
-      const vtRow = trueAbsTop + 1;  // VT100 is 1-based
-      const vtCol = trueAbsLeft + 1;
-
-      // Save cursor, position, write Sixel, restore cursor
-      prog._write('\x1b7' + `\x1b[${vtRow};${vtCol}H` + img.art + '\x1b8');
-
-      prog.x = -1;
-      prog.y = -1;
-    }
-  }, 30);
-}
-
-// ─── Anime Card ──────────────────────────────────────────────────
-function cardContent(anime, isLatest = false) {
-  const name = trunc(anime.name, CARD_W - 2);
-  let info = '';
-  if (isLatest && anime.episode) {
-    info = `{${COLORS.success}-fg}${BOX.play} EP ${anime.episode}{/}`;
-  } else if (anime.score) {
-    info = `{${COLORS.rating}-fg}${BOX.star} ${anime.score}{/}`;
-  } else if (anime.type) {
-    info = `{${COLORS.info}-fg}${anime.type}{/}`;
-  }
-
-  // 11 blank rows for the poster box to sit in, plus 2 rows for text
-  return [
-    ...Array(11).fill(''),
-    `{${COLORS.textBright}-fg}${name}{/}`,
-    `${info}`,
-  ].join('\n');
-}
-
-function makeCards(parent, top, items, colorOffset, isLatest, screen, startX = 4) {
-  return items.map((anime, i) => {
-    const color = ACCENT_COLORS[(i + colorOffset) % ACCENT_COLORS.length];
-
-    // Main card container
-    const card = blessed.box({
-      parent, top,
-      left: startX + i * (CARD_W + CARD_GAP),
-      width: CARD_W, height: CARD_H,
-      tags: true,
-      style: {
-        fg: COLORS.text,
-        bg: COLORS.card,
-        border: { fg: COLORS.border },
-      },
-      border: 'line',
-      content: cardContent(anime, isLatest),
-    });
-
-    // Poster viewport (child of the card)
-    const posterW = CARD_W - 2;
-    const posterH = 11;
-    const posterBox = blessed.box({
-      parent: card,
-      top: 0, left: 0,
-      width: posterW, height: posterH,
-      tags: false,
-    });
-
-    if (anime.imageUrl) {
-      // Pass posterH - 1 to chafa to give a 1-row safety margin. 
-      // Sixel images can sometimes round up in pixel height and spill into the 
-      // text row beneath them, erasing character cells (like 'e' or 'a').
-      renderImage(anime.imageUrl, { width: posterW, height: posterH - 1 }).then(art => {
-        if (!art || art.includes('No Image')) return;
-        activeImages.push({ box: posterBox, art, h: posterH });
-        screen.render();
-      }).catch(() => { });
-    }
-
-    return card;
-  });
-}
-
-// ─── Main Home Screen ────────────────────────────────────────────
 export async function showHomeScreen(layout, navigate, data = {}) {
-  const { screen, content, setTab, setStatus } = layout;
-  content.children.slice().forEach(c => c.destroy());
+  const { screen, content, setTab, setStatus, registerViewCleanup, bindKey, isModalBlocking } = layout;
+
   setTab('home');
-  setStatus([['↑↓', 'Section'], ['←→', 'Card'], ['Enter', 'Select'], ['/', 'Search'], ['q', 'Quit']]);
+  let alive = true;
+  const painter = createPosterPainter(screen, content);
+  registerViewCleanup(() => {
+    alive = false;
+    painter.dispose();
+  });
 
-  // Handle global image caching and rendering hooks
-  cleanupHome();
-  currentScreen = screen;
-  screen.on('render', paintAllImages);
+  let homeData = data.fromBack && cachedViewState
+    ? cachedViewState.homeData
+    : { spotlights: [], trending: [], latest: [] };
+  let activeFilter = data.fromBack && cachedViewState ? cachedViewState.activeFilter : 'All';
+  let page = data.fromBack && cachedViewState ? cachedViewState.page : 0;
+  let selectedCard = data.fromBack && cachedViewState ? cachedViewState.selectedCard : 0;
+  let selectedAnimeId = data.fromBack && cachedViewState ? cachedViewState.selectedAnimeId : null;
+  let cwIndex = data.fromBack && cachedViewState ? cachedViewState.cwIndex : 0;
+  let apiPages = data.fromBack && cachedViewState?.apiPages
+    ? { ...cachedViewState.apiPages }
+    : { All: 1, Dub: 1, Trending: 1, Random: 1 };
+  const exhaustedFilters = new Set();
 
-  const contentW = screen.width || 80;
-
-  // State variables
-  let sec = 0, ci = [0, 0, 0];
-  let tStartIndex = 0, lStartIndex = 0;
-  let homeData = { spotlights: [], trending: [], latest: [] };
-  let spotlightIndex = 0;
-  let spotBox = null, tCards = [], lCards = [];
-  let trendContainer = null, latestContainer = null;
-  let tDivider = null, lDivider = null;
-  let latestYOffset = 0; // Track where the Latest section starts
-  let spotDivider = null, footerBox = null; // For repositioning on scroll
-  let row1Elements = []; // All Row 1 elements to hide/show
-
-  // Restore state if returning from another screen
-  if (data.fromBack && cachedState) {
-    sec = cachedState.sec;
-    ci = [...cachedState.ci];
-    tStartIndex = cachedState.tStartIndex;
-    lStartIndex = cachedState.lStartIndex;
-    homeData = cachedState.homeData;
-    spotlightIndex = cachedState.spotlightIndex || 0;
-  } else {
-    // ─── Loading ───────────────────────────────────────────────────
-    const spinner = createLoadingSpinner(content, 'Fetching fresh anime data...');
-    screen.render();
-
-    try {
-      homeData = await getHomeData();
-    } catch {
-      // silent fail
-    }
-    spinner.destroy();
+  function pageBucketKey(f = activeFilter) {
+    return f === 'Sub' ? 'All' : f;
   }
 
-  const { spotlights, trending, latest } = homeData;
+  let continueList = getContinueWatching(12);
+  let focusZone = data.fromBack && cachedViewState ? cachedViewState.focusZone : 'grid';
+  if (focusZone === 'continue' && continueList.length === 0) focusZone = 'grid';
 
-  // ─── Fallback if no data ───────────────────────────────────────
-  if ((!spotlights || spotlights.length === 0) && trending.length === 0) {
-    blessed.box({
-      parent: content, top: 'center', left: 'center',
-      width: 60, height: 9, tags: true, border: 'line',
-      style: { fg: COLORS.text, bg: COLORS.card, border: { fg: COLORS.error } },
-      content: [
-        '',
-        `  {${COLORS.error}-fg}{bold}${BOX.cross2} Connection Failed{/}`,
-        '',
-        `  {${COLORS.textDim}-fg}Could not reach AniList API.{/}`,
-        `  {${COLORS.textDim}-fg}Check your internet connection.{/}`,
-        '',
-        `  {${COLORS.textMuted}-fg}Press {bold}{${COLORS.accent}-fg}/{/}{${COLORS.textMuted}-fg} to search manually{/}`,
-      ].join('\n'),
-    });
-    screen.key(['/'], () => {
-      cleanupHome();
-      navigate('search', {});
-    });
+  const cloneHomePayload = (d) => ({
+    ...(d || {}),
+    spotlights: [...(d?.spotlights || [])],
+    trending: [...(d?.trending || [])],
+    latest: [...(d?.latest || [])],
+  });
+
+  if (data._initialHomeData) {
+    homeData = cloneHomePayload(data._initialHomeData);
+  } else if (!(data.fromBack && cachedViewState && (homeData.latest?.length || homeData.trending?.length))) {
+    const spinner = createLoadingSpinner(content, 'loading catalog...');
+    screen.render();
+    try {
+      const initialHome = await getHomeData(Boolean(data.forceRefresh), (fresh) => {
+        if (!alive) return;
+        if (!(fresh?.latest?.length || fresh?.trending?.length || fresh?.spotlights?.length)) return;
+        homeData = cloneHomePayload(fresh);
+        cachedViewState = { ...(cachedViewState || {}), homeData };
+        if (focusZone === 'grid' && !isModalBlocking()) renderView();
+      });
+      homeData = cloneHomePayload(initialHome);
+    } catch {}
+    if (!alive) return;
+    try { spinner.destroy(); } catch {}
+  }
+
+  const hasCatalog = (homeData.latest?.length || 0) + (homeData.trending?.length || 0) + (homeData.spotlights?.length || 0) > 0;
+  if (!hasCatalog && continueList.length === 0) {
+    createErrorBox(content, 'Could not load catalog from AniList. Check connection or press / to search.');
+    bindKey(['/'], () => { if (!isModalBlocking()) navigate('search', {}); });
+    setStatus([['/', 'search'], ['r', 'retry'], [':', 'opts'], ['?', 'help'], ['q', 'quit']]);
     screen.render();
     return;
   }
-
-  let yOffset = 0;
-  const marginL = 4;
-  const spotW = (spotlights && spotlights.length > 0) ? 42 : 0;
-  const trendX = (spotlights && spotlights.length > 0) ? marginL + spotW + 2 : marginL;
-  const trendAvailW = Math.max(20, contentW - trendX - 2);
-
-  // ─── Row 1: Spotlight (Left) + Trending (Right) ──────────────────
-  if (spotlights && spotlights.length > 0) {
-    spotDivider = blessed.box({
-      parent: content, top: yOffset, left: marginL,
-      width: spotW, height: 1, tags: true,
-      style: { bg: COLORS.bg },
-      content: sectionDivider(`${BOX.star} SPOTLIGHT`, spotW),
-    });
-
-    const posterW = 16;
-    const posterH = 11;
-    const spotH = CARD_H; // Align height with Trending cards (15)
-
-    spotBox = blessed.box({
-      parent: content, top: yOffset + 1, left: marginL,
-      width: spotW, height: spotH, tags: true,
-      style: {
-        fg: COLORS.text, bg: COLORS.card,
-        border: { fg: COLORS.accent },
-      },
-      border: 'line',
-    });
-
-    const posterBox = blessed.box({
-      parent: spotBox,
-      top: 0, left: 1,
-      width: posterW, height: posterH,
-      tags: false,
-    });
-
-    const infoW = spotW - posterW - 6;
-    const infoBox = blessed.box({
-      parent: spotBox,
-      top: 0, left: posterW + 3,
-      width: infoW, height: spotH - 2,
-      tags: true,
-      style: { bg: COLORS.card },
-    });
-
-    function updateSpotlightContent(index) {
-      const sp = spotlights[index];
-      if (!sp) return;
-      const score = sp.score ? `${BOX.star} ${sp.score}` : '';
-      const type = sp.type || 'TV';
-      const status = sp.status ? sp.status.replace('Currently ', '') : '';
-      const meta = [score, type, status].filter(Boolean).join(`  {${COLORS.borderDim}-fg}${BOX.v}{/}  `);
-
-      const dots = spotlights.length > 1 ? spotlights.map((_, i) => i === index ? '{bold}●{/}' : '○').join(' ') : '';
-
-      infoBox.setContent([
-        `{bold}{${COLORS.textBright}-fg}${trunc(sp.name, infoW)}{/}`,
-        '',
-        `{${COLORS.rating}-fg}${meta}{/}`,
-        '',
-        ...wrapText(sp.synopsis || '', infoW - 2).slice(0, 4).map(l => `{${COLORS.textDim}-fg}${l}{/}`),
-        ...(dots ? ['', `{${COLORS.textMuted}-fg}${dots}{/}`] : []),
-      ].filter(l => l !== undefined).join('\n'));
-
-      // Clear previous spotlight image
-      const imgIdx = activeImages.findIndex(i => i.box === posterBox);
-      if (imgIdx > -1) activeImages.splice(imgIdx, 1);
-
-      if (sp.imageUrl) {
-        renderImage(sp.imageUrl, { width: posterW, height: posterH - 1 }).then(art => {
-          if (!art || art.includes('No Image')) return;
-          activeImages.push({ box: posterBox, art, h: posterH });
-          paintAllImages();
-        }).catch(() => { });
-      }
-    }
-
-    updateSpotlightContent(spotlightIndex);
-
-    if (spotlights.length > 1) {
-      spotlightTimer = setInterval(() => {
-        spotlightIndex = (spotlightIndex + 1) % spotlights.length;
-        updateSpotlightContent(spotlightIndex);
-        screen.render();
-      }, 7000);
-    }
-
-    row1Elements.push(spotDivider, spotBox);
-  }
-
-  // ─── Trending Section (Right side in Row 1) ──────────────────────
-  if (trending.length > 0) {
-    tDivider = blessed.box({
-      parent: content, top: yOffset, left: trendX,
-      width: trendAvailW, height: 1, tags: true,
-      style: { bg: COLORS.bg },
-      content: sectionDivider(`TRENDING NOW (${trending.length})`, trendAvailW),
-    });
-
-    trendContainer = blessed.box({
-      parent: content, top: yOffset + 1, left: trendX,
-      width: trendAvailW, height: CARD_H, tags: false
-    });
-
-    tCards = makeCards(trendContainer, 0, trending, 1, false, screen, 0);
-
-    row1Elements.push(tDivider, trendContainer);
-  }
-
-  // Finalize Row 1 height if either Spotlight or Trending exists
-  if ((spotlights && spotlights.length > 0) || trending.length > 0) {
-    yOffset += CARD_H + 2;
-  }
-
-  // ─── Row 2: Latest Releases ──────────────────────────────────────
-  if (latest.length > 0) {
-    lDivider = blessed.box({
-      parent: content, top: yOffset, left: 1,
-      width: contentW - 2, height: 1, tags: true,
-      style: { bg: COLORS.bg },
-      content: sectionDivider(`LATEST RELEASES (${latest.length})`, contentW - 2),
-    });
-
-    latestContainer = blessed.box({
-      parent: content, top: yOffset + 1, left: 0,
-      width: contentW, height: CARD_H, tags: false
-    });
-
-    lCards = makeCards(latestContainer, 0, latest, 6, true, screen, 0);
-    latestYOffset = yOffset; // Save for scroll targeting
-    yOffset += CARD_H + 2;
-  }
-
-  // ─── Footer ────────────────────────────────────────────────────────
-  footerBox = blessed.box({
-    parent: content,
-    top: yOffset, left: 1,
-    width: contentW - 2, height: 3, tags: true,
-    style: { bg: COLORS.bg },
-    content: [
-      `{center}{${COLORS.borderDim}-fg}${BOX.h.repeat(Math.max(10, contentW - 16))}{/}{/center}`,
-      `{center}{${COLORS.textMuted}-fg}${new Date().toLocaleTimeString()}{/}{/center}`,
-    ].join('\n'),
-  });
-
-  // ─── Keyboard Navigation ──────────────────────────────────────
-  function updateSelection(needsWipe = true) {
-    const termW = screen.width || 80;
-
-    if (spotBox) {
-      // Use bright blue (COLORS.info) for selected items, invisible (COLORS.bg) for unselected
-      spotBox.style.border.fg = sec === 0 ? COLORS.info : COLORS.bg;
-      if (spotBox.content) spotBox.setContent(spotBox.content);
-    }
-
-    // Dynamic width recalculation
-    const currentSpotW = (spotlights && spotlights.length > 0) ? 42 : 0;
-    const currentTrendX = (spotlights && spotlights.length > 0) ? 4 + currentSpotW + 2 : 4;
-    const dynamicTrendAvailW = Math.max(20, termW - currentTrendX - 2);
-
-    if (trendContainer) trendContainer.width = dynamicTrendAvailW;
-    if (latestContainer) latestContainer.width = termW;
-    if (tDivider) {
-      tDivider.width = dynamicTrendAvailW;
-      tDivider.setContent(sectionDivider(`TRENDING NOW (${trending.length})`, dynamicTrendAvailW));
-    }
-    if (lDivider) {
-      lDivider.width = termW - 2;
-      lDivider.setContent(sectionDivider(`LATEST RELEASES (${latest.length})`, termW - 2));
-    }
-
-    // Trending carousal
-    if (tCards.length > 0) {
-      const cardBlock = CARD_W + CARD_GAP;
-      const visibleCount = Math.floor((dynamicTrendAvailW + CARD_GAP) / cardBlock);
-      const tPadding = Math.max(0, Math.floor((dynamicTrendAvailW - (visibleCount * cardBlock - CARD_GAP)) / 2));
-
-      if (ci[1] < tStartIndex) tStartIndex = ci[1];
-      else if (ci[1] >= tStartIndex + visibleCount) tStartIndex = ci[1] - visibleCount + 1;
-
-      // Lock boundaries to prevent scrolling off grid
-      tStartIndex = Math.max(0, Math.min(tStartIndex, tCards.length - visibleCount));
-      if (visibleCount >= tCards.length) tStartIndex = 0;
-
-      tCards.forEach((b, i) => {
-        b.left = tPadding + (i - tStartIndex) * cardBlock;
-        if (b.left < 0 || b.left + CARD_W > dynamicTrendAvailW) {
-          b.hide();
-        } else {
-          b.show();
-          b.style.border.fg = (sec === 1 && ci[1] === i) ? COLORS.info : COLORS.bg;
-          b.style.bg = (sec === 1 && ci[1] === i) ? COLORS.surface : COLORS.card;
-          // Force blessed to re-parse and redraw the text content, fixing the missing titles bug
-          if (b.content) b.setContent(b.content);
-        }
-      });
-    }
-
-    // Latest carousal
-    if (lCards.length > 0) {
-      const lAvail = termW;
-      const cardBlock = CARD_W + CARD_GAP;
-      const visibleCount = Math.floor((lAvail + CARD_GAP) / cardBlock);
-      const lPadding = Math.max(0, Math.floor((lAvail - (visibleCount * cardBlock - CARD_GAP)) / 2));
-
-      if (ci[2] < lStartIndex) lStartIndex = ci[2];
-      else if (ci[2] >= lStartIndex + visibleCount) lStartIndex = ci[2] - visibleCount + 1;
-
-      // Lock boundaries
-      lStartIndex = Math.max(0, Math.min(lStartIndex, lCards.length - visibleCount));
-      if (visibleCount >= lCards.length) lStartIndex = 0;
-
-      lCards.forEach((b, i) => {
-        b.left = lPadding + (i - lStartIndex) * cardBlock;
-        if (b.left < 0 || b.left + CARD_W > lAvail) {
-          b.hide();
-        } else {
-          b.show();
-          b.style.border.fg = (sec === 2 && ci[2] === i) ? COLORS.info : COLORS.bg;
-          b.style.bg = (sec === 2 && ci[2] === i) ? COLORS.surface : COLORS.card;
-          if (b.content) b.setContent(b.content);
-        }
-      });
-    }
-
-    const sectionNames = ['Spotlight', 'Trending', 'Latest'];
-    const currentItem = sec === 0 ? spotlights?.[spotlightIndex]?.name : (sec === 1 ? trending[ci[1]]?.name : latest[ci[2]]?.name);
-    setStatus([
-      ['↑↓', sectionNames[sec] || 'Navigate'],
-      ['←→', 'Card'],
-      ['Enter', currentItem ? trunc(currentItem, 20) : 'Select'],
-      ['/', 'Search'],
-      ['q', 'Quit'],
-    ]);
-
-    // Check if all sections fit in the visible content area
-    const contentH = content.height;
-    const totalNeeded = latestYOffset + CARD_H + 2 + 3; // Row1 + Latest + Footer
-    const allFits = contentH >= totalNeeded;
-
-    if (!allFits && sec === 2 && latestYOffset > 0) {
-      // Terminal too small: hide Row 1, shift Latest to top
-      row1Elements.forEach(el => { if (el) el.hide(); });
-      if (lDivider) lDivider.top = 0;
-      if (latestContainer) latestContainer.top = 1;
-      if (footerBox) footerBox.top = CARD_H + 3;
-    } else {
-      // Everything fits, or we're on Row 1: show all at original positions
-      row1Elements.forEach(el => { if (el) el.show(); });
-      if (lDivider) lDivider.top = latestYOffset;
-      if (latestContainer) latestContainer.top = latestYOffset + 1;
-      if (footerBox) footerBox.top = latestYOffset + CARD_H + 2;
-    }
-
-    // Reset content scroll position (we handle scrolling manually)
-    if (content.getScroll() !== 0) {
-      content.scrollTo(0);
-    }
-
-    // Force exact physical layout clears and cache invalidation over Sixel footprints
-    if (needsWipe) {
-      screen.clearRegion(0, screen.width, 0, screen.height);
-      if (screen.lines) {
-        screen.lines.forEach(line => {
-          line.dirty = true;
-        });
-      }
-    }
-
-    // Save state so we can return exactly where we left off
-    cachedState = {
-      sec, ci: [...ci], tStartIndex, lStartIndex, homeData, spotlightIndex
-    };
-
-    screen.render();
-  }
-
-  const maxSec = latest.length > 0 ? 2 : (trending.length > 0 ? 1 : 0);
-
-  screen.key(['up'], () => {
-    // Navigating up from Latest drops back to the last active Row 1 item
-    if (sec === 2) {
-      sec = (spotlights && spotlights.length > 0) ? 0 : (trending.length > 0 ? 1 : 0);
-    } else {
-      sec = Math.max(0, sec - 1);
-    }
-    updateSelection();
-  });
-
-  screen.key(['down'], () => {
-    // Navigating down from anywhere in Row 1 enters Row 2 (Latest)
-    if (sec < 2 && latest.length > 0) {
-      sec = 2;
-    } else {
-      sec = Math.min(maxSec, sec + 1);
-    }
-    updateSelection();
-  });
-
-  screen.key(['left'], () => {
-    if (sec === 1) { // Left inside Trending goes to Spotlight if possible
-      if (ci[1] > 0) {
-        ci[1]--;
-      } else if (spotlights && spotlights.length > 0) {
-        sec = 0;
-      }
-    } else if (sec === 2) {
-      ci[2] = Math.max(0, ci[2] - 1);
-    }
-    updateSelection();
-  });
-
-  screen.key(['right'], () => {
-    if (sec === 0) { // Right from Spotlight goes to Trending
-      if (trending.length > 0) {
-        sec = 1;
-      }
-    } else if (sec === 1) {
-      ci[1] = Math.min(trending.length - 1, ci[1] + 1);
-    } else if (sec === 2) {
-      ci[2] = Math.min(latest.length - 1, ci[2] + 1);
-    }
-    updateSelection();
-  });
 
   let isNavigating = false;
+  let isLoadingMore = false;
+  let cardViews = []; // { anime, index, cardBox, posterBox, footerBox, metrics }
+  let cwRow = null;
+  let cwLeft = null;
+  let cwRight = null;
+  let filterLeft = null;
+  let filterRight = null;
+  let gridHost = null;
 
-  screen.key(['enter'], async () => {
-    if (isNavigating) return;
+  function getActiveCatalogList() {
+    if (activeFilter === 'Dub' && Array.isArray(homeData.dubExtra) && homeData.dubExtra.length > 0) {
+      return [...filterCatalogItems(homeData, 'Dub'), ...homeData.dubExtra];
+    }
+    if (activeFilter === 'Random' && Array.isArray(homeData.randomExtra) && homeData.randomExtra.length > 0) {
+      return [...filterCatalogItems(homeData, 'Random'), ...homeData.randomExtra];
+    }
+    return filterCatalogItems(homeData, activeFilter);
+  }
 
-    let anime;
-    if (sec === 0) anime = spotlights?.[spotlightIndex];
-    else if (sec === 1) anime = trending[ci[1]];
-    else anime = latest[ci[2]];
+  function saveState(items = null) {
+    const list = items || getActiveCatalogList();
+    const globalIdx = page * currentMetrics().perPage + selectedCard;
+    if (list[globalIdx]?.id) selectedAnimeId = list[globalIdx].id;
+    cachedViewState = {
+      activeFilter,
+      page,
+      selectedCard,
+      selectedAnimeId,
+      cwIndex,
+      focusZone,
+      homeData,
+      apiPages: { ...apiPages },
+    };
+  }
 
-    if (anime) {
-      if (anime.id) {
-        cleanupHome();
-        // Latest items already have an AllAnime ID, navigate directly to details
-        navigate('detail', { showId: anime.id, animeName: anime.name, mode: 'sub' });
-      } else {
-        isNavigating = true;
-        const spinner = createLoadingSpinner(content, 'Resolving stream data...');
-        screen.render();
+  function headingForFilter(f) {
+    if (f === 'Trending') return 'Trending Now';
+    if (f === 'Random') return 'Discover';
+    if (f === 'Dub') return 'Dubbed Releases';
+    if (f === 'Sub') return 'Subbed Episodes';
+    return 'Latest Episode';
+  }
 
-        try {
-          // Auto-resolve MAL title to AnimePahe showId
-          const results = await search(anime.name, 'sub');
-          spinner.destroy();
-          cleanupHome();
+  function currentMetrics() {
+    const hasCw = continueList.length > 0;
+    const h = (screen.height || 24) - (hasCw ? 1 : 0);
+    return computeGridMetrics(screen.width || 80, h, getImageProtocol());
+  }
 
-          if (results && results.length > 0) {
-            const match = results[0];
-            navigate('detail', {
-              showId: match.id,
-              animeName: match.name,
-              subEpisodes: match.subEpisodes,
-              dubEpisodes: match.dubEpisodes,
-              mode: 'sub'
-            });
-          } else {
-            // Fallback to search screen if no direct match found
-            navigate('search', { query: anime.name, mode: 'sub' });
+  function renderCardFooter(cv, isSel) {
+    const { anime, cardBox, footerBox, metrics } = cv;
+    const w = metrics.cardW;
+    const innerW = Math.max(8, w - (metrics.hasBorder ? 2 : 0));
+    const idleBg = metrics.hasBorder ? COLORS.surface : COLORS.bg;
+    const bg = isSel ? COLORS.highlightBg : idleBg;
+    if (cardBox?.style?.border) {
+      cardBox.style.border.fg = isSel ? COLORS.borderFocus : COLORS.border;
+    }
+    footerBox.style.bg = bg;
+
+    if (metrics.isTextList && metrics.posterH > 0) {
+      // Narrow Sixel card: info sits to the right of portrait poster inside bordered card
+      const fw = Math.max(10, footerBox.width || (innerW - metrics.posterW - 3));
+      const ptr = isSel ? `{${COLORS.accent}-fg}${BOX.bullet} {/}` : '';
+      const titleLines = wrapText(anime.name, Math.max(8, fw - (isSel ? 2 : 0))).slice(0, 2);
+      const line0 = `${ptr}{${isSel ? COLORS.textBright : COLORS.text}-fg}${isSel ? '{bold}' : ''}${escapeBlessedTags(titleLines[0] || '')}${isSel ? '{/bold}' : ''}{/}`;
+      const line1 = titleLines[1]
+        ? `${isSel ? '  ' : ''}{${isSel ? COLORS.textBright : COLORS.textDim}-fg}${escapeBlessedTags(titleLines[1])}{/}`
+        : '';
+      const badges = formatCardBadges(anime, fw);
+      const scoreStr = anime.score ? `{${COLORS.rating}-fg}${BOX.star} ${anime.score}%{/}` : '';
+      const statusStr = anime.status ? `{${COLORS.textMuted}-fg}${escapeBlessedTags(anime.status.replace(/_/g, ' ').toLowerCase())}{/}` : '';
+      const metaLine = [scoreStr, statusStr].filter(Boolean).join(` {${COLORS.textMuted}-fg}${BOX.middleDot}{/} `);
+      const out = [line0, ...(line1 ? [line1] : []), '', badges, metaLine].filter((x, idx, arr) => x || idx < arr.length - 1);
+      footerBox.setContent(out.join('\n'));
+    } else if (metrics.posterH > 0) {
+      const textW = Math.max(8, innerW - 2);
+      const badgeLine = ` ${formatCardBadges(anime, textW)}`;
+      const titleLines = wrapText(anime.name, isSel ? Math.max(6, textW - 2) : textW).slice(0, 2);
+      const line1 = titleLines[0]
+        ? ` ${isSel ? `{${COLORS.accent}-fg}${BOX.bullet} {/}` : ''}{${isSel ? COLORS.textBright : COLORS.text}-fg}${isSel ? '{bold}' : ''}${escapeBlessedTags(titleLines[0])}${isSel ? '{/bold}' : ''}{/}`
+        : '';
+      const line2 = titleLines[1]
+        ? ` ${isSel ? '  ' : ''}{${isSel ? COLORS.textBright : COLORS.textDim}-fg}${escapeBlessedTags(titleLines[1])}{/}`
+        : '';
+      footerBox.setContent([badgeLine, line1, line2].join('\n'));
+    } else if (metrics.isTextList) {
+      const title = escapeBlessedTags(trunc(anime.name, Math.max(10, innerW - 3)));
+      const ptr = isSel ? `{${COLORS.accent}-fg}${BOX.bullet}{/} ` : '  ';
+      footerBox.setContent(`${ptr}{${isSel ? COLORS.textBright : COLORS.text}-fg}${title}{/}\n  ${formatCardBadges(anime, Math.max(8, innerW - 2))}`);
+    } else {
+      // Bordered Text-Only grid card
+      const textW = Math.max(8, innerW - 2);
+      const innerH = Math.max(3, metrics.cardH - (metrics.hasBorder ? 2 : 0));
+      const titleLines = wrapText(anime.name, Math.max(8, textW - 2)).slice(0, 2);
+      const score = anime.score ? `{${COLORS.rating}-fg}${BOX.star} ${anime.score}%{/} ` : '';
+      const status = anime.status ? `{${COLORS.textMuted}-fg}${escapeBlessedTags(trunc(anime.status.replace('_', ' ').toLowerCase(), textW - 8))}{/}` : '';
+      const lines = [
+        ` ${score}${status}`,
+        ...titleLines.map((l, li) => {
+          const ptr = isSel && li === 0 ? `{${COLORS.accent}-fg}${BOX.bullet}{/} ` : '  ';
+          return `${ptr}{${isSel ? COLORS.textBright : COLORS.text}-fg}${escapeBlessedTags(l)}{/}`;
+        }),
+      ];
+      while (lines.length < innerH - 1) lines.push('');
+      lines.push(` ${formatCardBadges(anime, textW)}`);
+      footerBox.setContent(lines.join('\n'));
+    }
+  }
+
+  function renderContinueStrip() {
+    if (!cwRow || !cwLeft || !cwRight || continueList.length === 0) return;
+    const termW = screen.width || 80;
+    const isNarrow = termW < 76;
+    const cw = continueList[cwIndex];
+    const isCwFocused = focusZone === 'continue';
+    const bg = isCwFocused ? COLORS.highlightBg : COLORS.surface;
+    cwRow.style.bg = bg;
+    cwLeft.style.bg = bg;
+    cwRight.style.bg = bg;
+
+    const maxTitleW = Math.max(8, termW - (isNarrow ? 34 : 56));
+    const title = escapeBlessedTags(trunc(cw.animeName, maxTitleW));
+    const epStr = `ep ${cw.nextEpisode}${cw.totalEpisodes ? '/' + cw.totalEpisodes : ''}`;
+    const bar = cw.totalEpisodes ? `  ${renderProgressBar(cw.lastEpisode, cw.totalEpisodes, 8)}` : '';
+    const modeTag = (cw.mode || 'sub').toLowerCase();
+
+    cwLeft.setContent(
+      `{${COLORS.warmAccent}-fg}${BOX.play} continue{/}  {${COLORS.textBright}-fg}{bold}${title}{/}  {${COLORS.accent}-fg}${epStr}{/}{${COLORS.warmAccent}-fg}${bar}{/}  {${COLORS.textMuted}-fg}${modeTag}{/}`
+    );
+    cwRight.setContent(
+      isNarrow
+        ? `{${COLORS.textDim}-fg}enter open  x del{/}`
+        : `{${COLORS.textDim}-fg}${BOX.arrowL}${BOX.arrowR} ${cwIndex + 1}/${continueList.length}  enter details  x remove{/}`
+    );
+  }
+
+  function updateStatusBar() {
+    const w = screen.width || 80;
+    const isNarrow = w < 76;
+    const allItems = getActiveCatalogList();
+    const m = currentMetrics();
+    const totalPages = Math.max(1, Math.ceil(allItems.length / m.perPage));
+    const pageHint = isLoadingMore ? 'loading more...' : `page ${page + 1}/${totalPages}`;
+
+    setStatus(
+      w < 64
+        ? [['↑↓', 'nav'], ['enter', 'open'], ['tab', activeFilter.toLowerCase()], ['/', 'find']]
+        : isNarrow
+        ? [['↑↓←→', 'move'], ['enter', 'details'], ['tab', activeFilter.toLowerCase()], ['/', 'search']]
+        : w < 114
+        ? [
+            ['↑↓←→', 'nav'],
+            ['enter', 'open'],
+            ['tab', activeFilter.toLowerCase()],
+            [',/.', isLoadingMore ? 'more…' : `${page + 1}/${totalPages}`],
+            ['/', 'find'],
+            [':', 'opts'],
+            ['?', 'help'],
+          ]
+        : [
+            ['↑↓←→', 'move'],
+            ['enter', 'details'],
+            ['tab', `filter (${activeFilter.toLowerCase()})`],
+            [',/.', pageHint],
+            ['/', 'search'],
+            [':', 'opts'],
+            ['?', 'help'],
+          ]
+    );
+  }
+
+  /**
+   * Lightweight in-place selection update: updates ONLY card footer text below posters,
+   * never destroys containers and emits ZERO Sixel writes (completely flicker-free).
+   */
+  function updateSelectionOnly(prevCardIdx = null) {
+    if (!alive) return;
+    renderContinueStrip();
+    cardViews.forEach((cv) => {
+      const isSel = focusZone === 'grid' && cv.index === selectedCard;
+      if (prevCardIdx === null || cv.index === prevCardIdx || cv.index === selectedCard) {
+        renderCardFooter(cv, isSel);
+      }
+    });
+    updateStatusBar();
+    saveState();
+    screen.render();
+  }
+
+  function renderFilterRow(totalPages, metricsArg = null) {
+    if (!filterLeft || !filterRight) return;
+    const w = screen.width || 80;
+    const sidePad = w >= 76 ? 2 : 1;
+    const m = metricsArg || currentMetrics();
+    const gridW = m.cols * m.cardW + (m.cols - 1) * m.gap;
+    const alignedPad = m.isTextList ? sidePad : Math.max(sidePad, Math.floor((w - gridW) / 2));
+    const isNarrow = w < 76;
+    const heading = isNarrow ? trunc(headingForFilter(activeFilter), 11) : headingForFilter(activeFilter);
+    const filterList = w < 64 ? ['All', 'Sub', 'Dub'] : isNarrow ? ['All', 'Sub', 'Dub', 'Trending'] : FILTERS;
+
+    const filterPlain = filterList.join('  ');
+    const loadPlain = isLoadingMore ? 'loading…  ' : '';
+    const pagerPlain = `${BOX.prev} ${page + 1}/${totalPages} ${BOX.next}`;
+    const rightPlain = `${loadPlain}${filterPlain}   ${BOX.middleDot}  ${pagerPlain}`;
+
+    const rightW = rightPlain.length;
+    const leftW = Math.max(8, w - alignedPad * 2 - rightW - 1);
+    filterLeft.left = alignedPad;
+    filterLeft.width = leftW;
+    filterRight.right = alignedPad;
+    filterRight.width = rightW;
+
+    const filterTabs = filterList.map((f) => {
+      const active = f === activeFilter;
+      return active
+        ? `{${COLORS.accent}-fg}{bold}${f}{/bold}{/}`
+        : `{${COLORS.textMuted}-fg}${f}{/}`;
+    }).join('  ');
+
+    const prevArrow = page > 0 ? `{${COLORS.textBright}-fg}${BOX.prev}{/}` : `{${COLORS.textMuted}-fg}${BOX.prev}{/}`;
+    const nextArrow = page < totalPages - 1 || !exhaustedFilters.has(pageBucketKey(activeFilter))
+      ? `{${COLORS.textBright}-fg}${BOX.next}{/}`
+      : `{${COLORS.textMuted}-fg}${BOX.next}{/}`;
+    const loadStr = isLoadingMore ? `{${COLORS.warmAccent}-fg}loading…{/}  ` : '';
+
+    filterLeft.setContent(`{bold}{${COLORS.textBright}-fg}${heading}{/}`);
+    filterRight.setContent(`${loadStr}${filterTabs}   {${COLORS.border}-fg}${BOX.middleDot}{/}  ${prevArrow} {${COLORS.textDim}-fg}${page + 1}/${totalPages}{/} ${nextArrow}`);
+  }
+
+  function renderView() {
+    if (!alive) return;
+    painter.clearSlots();
+    content.children.slice().forEach((c) => { try { c.destroy(); } catch {} });
+    cardViews = [];
+    cwRow = null;
+    cwLeft = null;
+    cwRight = null;
+
+    const termW = screen.width || 80;
+    const termH = screen.height || 24;
+    const imgProto = getImageProtocol();
+    const sidePad = termW >= 76 ? 2 : 1;
+
+    continueList = getContinueWatching(12);
+    if (continueList.length === 0 && focusZone === 'continue') focusZone = 'grid';
+    cwIndex = Math.min(cwIndex, Math.max(0, continueList.length - 1));
+
+    let y = 0;
+
+    // ── Slim Continue Watching Bar ───────────────────────────────
+    if (continueList.length > 0) {
+      cwRow = blessed.box({
+        parent: content,
+        top: y,
+        left: 0,
+        width: '100%',
+        height: 1,
+        style: { bg: COLORS.surface },
+      });
+      cwLeft = blessed.box({
+        parent: cwRow,
+        top: 0,
+        left: sidePad,
+        width: '62%',
+        height: 1,
+        tags: true,
+        style: { bg: COLORS.surface, fg: COLORS.text },
+      });
+      cwRight = blessed.box({
+        parent: cwRow,
+        top: 0,
+        right: sidePad,
+        width: '36%',
+        height: 1,
+        align: 'right',
+        tags: true,
+        style: { bg: COLORS.surface, fg: COLORS.textDim },
+      });
+      renderContinueStrip();
+      y += 1;
+    }
+
+    const metrics = computeGridMetrics(termW, termH - y, imgProto);
+    const items = getActiveCatalogList();
+
+    // Preserve active anime selection cleanly across window resizes
+    if (selectedAnimeId) {
+      const preservedIdx = items.findIndex((a) => String(a.id) === String(selectedAnimeId));
+      if (preservedIdx >= 0) {
+        page = Math.floor(preservedIdx / metrics.perPage);
+        selectedCard = preservedIdx % metrics.perPage;
+      }
+    }
+
+    const totalPages = Math.max(1, Math.ceil(items.length / metrics.perPage));
+    page = Math.max(0, Math.min(page, totalPages - 1));
+    const pageItems = items.slice(page * metrics.perPage, page * metrics.perPage + metrics.perPage);
+    selectedCard = Math.max(0, Math.min(selectedCard, Math.max(0, pageItems.length - 1)));
+
+    // ── Section Header + Filter Bar (Separate left/right boxes) ──
+    const filterBar = blessed.box({
+      parent: content,
+      top: y,
+      left: 0,
+      width: '100%',
+      height: 1,
+      style: { bg: COLORS.bg },
+    });
+    filterLeft = blessed.box({
+      parent: filterBar,
+      top: 0,
+      left: sidePad,
+      width: 20,
+      height: 1,
+      wrap: false,
+      tags: true,
+      style: { bg: COLORS.bg },
+    });
+    filterRight = blessed.box({
+      parent: filterBar,
+      top: 0,
+      right: sidePad,
+      width: 30,
+      height: 1,
+      align: 'right',
+      wrap: false,
+      tags: true,
+      style: { bg: COLORS.bg },
+    });
+    renderFilterRow(totalPages, metrics);
+    y += 1 + (metrics.filterGap || 0);
+
+    // ── Gallery Grid Host ────────────────────────────────────────
+    gridHost = blessed.box({
+      parent: content,
+      top: y,
+      left: 0,
+      width: '100%',
+      height: Math.max(4, (content.height || termH - 2) - y),
+      style: { bg: COLORS.bg },
+    });
+
+    const autoPad = screen.autoPadding !== false;
+    const rowGap = metrics.rowGap || 0;
+
+    if (pageItems.length === 0) {
+      const catalogEmpty = (homeData.latest?.length || 0) + (homeData.trending?.length || 0) + (homeData.spotlights?.length || 0) === 0;
+      if (catalogEmpty && continueList.length > 0 && focusZone === 'grid') {
+        focusZone = 'continue';
+        renderContinueStrip();
+      }
+      blessed.box({
+        parent: gridHost,
+        top: 'center',
+        left: 'center',
+        width: Math.min(58, termW - 4),
+        height: 6,
+        tags: true,
+        align: 'center',
+        valign: 'middle',
+        border: 'line',
+        style: { fg: COLORS.textDim, bg: COLORS.surface, border: { fg: catalogEmpty ? COLORS.warning : COLORS.border } },
+        content: catalogEmpty
+          ? `Could not load catalog from AniList.\nPress {bold}{${COLORS.accent}-fg}r{/bold}{/} to retry or {bold}{${COLORS.accent}-fg}/{/bold}{/} to search.`
+          : `no entries match ${activeFilter.toLowerCase()} — press {bold}{${COLORS.accent}-fg}tab{/bold}{/} to switch`,
+      });
+    } else if (metrics.isTextList) {
+      pageItems.forEach((anime, i) => {
+        const isSel = focusZone === 'grid' && i === selectedCard;
+        const hasB = Boolean(metrics.hasBorder);
+        const bInset = hasB && !autoPad ? 1 : 0;
+        const innerW = Math.max(12, metrics.cardW - (hasB ? 2 : 0));
+        const innerH = Math.max(2, metrics.cardH - (hasB ? 2 : 0));
+
+        const cardBox = blessed.box({
+          parent: gridHost,
+          top: i * (metrics.cardH + rowGap),
+          left: sidePad,
+          width: metrics.cardW,
+          height: metrics.cardH,
+          border: hasB ? 'line' : undefined,
+          style: {
+            bg: hasB ? COLORS.surface : COLORS.bg,
+            ...(hasB ? { border: { fg: isSel ? COLORS.borderFocus : COLORS.border } } : {}),
+          },
+        });
+
+        let posterBox = null;
+        if (imgProto === 'sixel' && metrics.posterH >= 2) {
+          posterBox = blessed.box({
+            parent: cardBox,
+            top: bInset,
+            left: bInset + 1,
+            width: metrics.posterW,
+            height: metrics.posterH,
+            tags: false,
+            style: { bg: COLORS.surface },
+          });
+          painter.attach(posterBox, anime.imageUrl, metrics.posterW, metrics.posterH);
+        }
+
+        const fLeft = posterBox ? bInset + 1 + metrics.posterW + 2 : bInset;
+        const fWidth = posterBox ? Math.max(10, innerW - metrics.posterW - 3) : innerW;
+        const footerBox = blessed.box({
+          parent: cardBox,
+          top: bInset,
+          left: fLeft,
+          width: fWidth,
+          height: innerH,
+          tags: true,
+          style: { bg: isSel ? COLORS.highlightBg : (hasB ? COLORS.surface : COLORS.bg), fg: COLORS.text },
+        });
+        const cv = { anime, index: i, cardBox, posterBox, footerBox, metrics };
+        renderCardFooter(cv, isSel);
+        const onClickCard = () => {
+          if (isModalBlocking() || isNavigating) return;
+          focusZone = 'grid';
+          if (selectedCard === i) openAnimeDetail(anime);
+          else {
+            const prev = selectedCard;
+            selectedCard = i;
+            updateSelectionOnly(prev);
           }
-        } catch (err) {
-          spinner.destroy();
-          cleanupHome();
-          navigate('search', { query: anime.name, mode: 'sub' });
+        };
+        footerBox.on('click', onClickCard);
+        if (posterBox) posterBox.on('click', onClickCard);
+        cardViews.push(cv);
+      });
+    } else {
+      const totalGridW = metrics.cols * metrics.cardW + (metrics.cols - 1) * metrics.gap;
+      const marginL = Math.max(sidePad, Math.floor((termW - totalGridW) / 2));
+
+      pageItems.forEach((anime, i) => {
+        const col = i % metrics.cols;
+        const row = Math.floor(i / metrics.cols);
+        const left = marginL + col * (metrics.cardW + metrics.gap);
+        const top = row * (metrics.cardH + rowGap);
+        const isSel = focusZone === 'grid' && i === selectedCard;
+        const hasB = Boolean(metrics.hasBorder);
+        const bInset = hasB && !autoPad ? 1 : 0;
+        const innerW = Math.max(8, metrics.cardW - (hasB ? 2 : 0));
+        const innerH = Math.max(3, metrics.cardH - (hasB ? 2 : 0));
+
+        const cardBox = blessed.box({
+          parent: gridHost,
+          top,
+          left,
+          width: metrics.cardW,
+          height: metrics.cardH,
+          border: hasB ? 'line' : undefined,
+          style: {
+            bg: hasB ? COLORS.surface : COLORS.bg,
+            ...(hasB ? { border: { fg: isSel ? COLORS.borderFocus : COLORS.border } } : {}),
+          },
+        });
+
+        let posterBox = null;
+        if (imgProto === 'sixel' && metrics.posterH >= 2) {
+          const posterLeft = bInset + Math.max(0, Math.floor((innerW - metrics.posterW) / 2));
+          posterBox = blessed.box({
+            parent: cardBox,
+            top: bInset,
+            left: posterLeft,
+            width: metrics.posterW,
+            height: metrics.posterH,
+            tags: false,
+            style: { bg: COLORS.surface },
+          });
+          painter.attach(posterBox, anime.imageUrl, metrics.posterW, metrics.posterH);
+        }
+
+        const footerTop = bInset + (metrics.posterH > 0 ? metrics.posterH : 0);
+        const footerH = Math.max(2, bInset + innerH - footerTop);
+        const footerBox = blessed.box({
+          parent: cardBox,
+          top: footerTop,
+          left: bInset,
+          width: innerW,
+          height: footerH,
+          tags: true,
+          style: {
+            fg: COLORS.text,
+            bg: isSel ? COLORS.highlightBg : (hasB ? COLORS.surface : COLORS.bg),
+          },
+        });
+
+        const cv = { anime, index: i, cardBox, posterBox, footerBox, metrics };
+        renderCardFooter(cv, isSel);
+
+        const onClickCard = () => {
+          if (isModalBlocking() || isNavigating) return;
+          focusZone = 'grid';
+          if (selectedCard === i) {
+            openAnimeDetail(anime);
+          } else {
+            const prev = selectedCard;
+            selectedCard = i;
+            updateSelectionOnly(prev);
+          }
+        };
+        footerBox.on('click', onClickCard);
+        if (posterBox) posterBox.on('click', onClickCard);
+
+        cardViews.push(cv);
+      });
+    }
+
+    updateStatusBar();
+    saveState(items);
+    screen.render();
+
+    // Auto-fill extra columns/rows revealed when resizing window larger than loaded catalog
+    const reqBucket = pageBucketKey(activeFilter);
+    const neededCount = (page + 1) * metrics.perPage;
+    if (
+      activeFilter !== 'Random' &&
+      !isLoadingMore &&
+      !exhaustedFilters.has(reqBucket) &&
+      items.length < neededCount &&
+      (items.length >= 15 || Boolean(data.autoFillOnResize))
+    ) {
+      loadMoreAtEnd(false);
+    }
+  }
+
+  // ── Seamless Infinite Pagination at End ────────────────────────
+  async function loadMoreAtEnd(advanceAfterLoad = true) {
+    const reqFilter = activeFilter;
+    const reqBucket = pageBucketKey(reqFilter);
+    if (isLoadingMore || exhaustedFilters.has(reqBucket) || !alive) return;
+    isLoadingMore = true;
+    const itemsBefore = getActiveCatalogList().length;
+    const totalPagesBefore = Math.max(1, Math.ceil(itemsBefore / currentMetrics().perPage));
+    renderFilterRow(totalPagesBefore);
+    updateStatusBar();
+    screen.render();
+
+    const nextApiPage = (apiPages[reqBucket] || 1) + 1;
+    try {
+      const fetcher = data.loadMoreFn || fetchCatalogPage;
+      const more = await fetcher(reqFilter, nextApiPage);
+      if (!alive) return;
+
+      if (!Array.isArray(more) || more.length === 0) {
+        exhaustedFilters.add(reqBucket);
+      } else {
+        apiPages[reqBucket] = nextApiPage;
+        const targetBucket = reqFilter === 'Trending'
+          ? (homeData.trending || [])
+          : reqFilter === 'Dub'
+          ? [...filterCatalogItems(homeData, 'Dub'), ...(homeData.dubExtra || [])]
+          : reqFilter === 'Random'
+          ? [...filterCatalogItems(homeData, 'Random'), ...(homeData.randomExtra || [])]
+          : (homeData.latest || []);
+        const existingIds = new Set(targetBucket.map((a) => String(a.id)));
+        const freshUnique = more.filter((a) => a && a.id && !existingIds.has(String(a.id)));
+        if (freshUnique.length === 0) {
+          exhaustedFilters.add(reqBucket);
+        } else {
+          if (reqFilter === 'Trending') {
+            homeData.trending = [...(homeData.trending || []), ...freshUnique];
+          } else if (reqFilter === 'Dub') {
+            homeData.dubExtra = [...(homeData.dubExtra || []), ...freshUnique];
+          } else if (reqFilter === 'Random') {
+            homeData.randomExtra = [...(homeData.randomExtra || []), ...freshUnique];
+          } else {
+            homeData.latest = [...(homeData.latest || []), ...freshUnique];
+          }
+          if (advanceAfterLoad && reqFilter === activeFilter) {
+            const m = currentMetrics();
+            const targetIdx = itemsBefore;
+            page = Math.floor(targetIdx / m.perPage);
+            selectedCard = targetIdx % m.perPage;
+            selectedAnimeId = freshUnique[0]?.id || null;
+          }
         }
       }
+    } catch {
+      exhaustedFilters.add(reqBucket);
+    } finally {
+      isLoadingMore = false;
+      if (alive) renderView();
+    }
+  }
+
+  async function openAnimeDetail(anime, overrideEp = null) {
+    if (!anime || isNavigating || !alive) return;
+    const prefAudio = anime.mode || getConfig('defaultAudio', 'sub') || 'sub';
+    if (anime.id) {
+      saveState();
+      navigate('detail', {
+        showId: anime.id,
+        malId: anime.malId || null,
+        animeName: anime.name,
+        imageUrl: anime.imageUrl || null,
+        subEpisodes: anime.subEpisodes,
+        dubEpisodes: anime.dubEpisodes,
+        episodeNumber: overrideEp || undefined,
+        mode: prefAudio,
+      });
+      return;
+    }
+
+    isNavigating = true;
+    const spinner = createLoadingSpinner(content, `opening ${trunc(anime.name || 'anime', 20)}...`);
+    screen.render();
+    try {
+      const results = await search(anime.name, prefAudio);
+      if (!alive) return;
+      try { spinner.destroy(); } catch {}
+      if (results.length > 0) {
+        const match = results[0];
+        navigate('detail', {
+          showId: match.id,
+          malId: match.malId || null,
+          animeName: match.name,
+          imageUrl: match.imageUrl || null,
+          subEpisodes: match.subEpisodes,
+          dubEpisodes: match.dubEpisodes,
+          mode: prefAudio,
+        });
+      } else {
+        navigate('search', { query: anime.name });
+      }
+    } catch {
+      if (!alive) return;
+      try { spinner.destroy(); } catch {}
+      navigate('search', { query: anime.name });
+    } finally {
+      isNavigating = false;
+    }
+  }
+
+  // ── Keyboard Bindings ──────────────────────────────────────────
+  function currentPageSlice() {
+    const m = currentMetrics();
+    const all = getActiveCatalogList();
+    return { items: all.slice(page * m.perPage, page * m.perPage + m.perPage), all, m };
+  }
+
+  bindKey(['right', 'l'], () => {
+    if (isModalBlocking() || isNavigating) return;
+    if (focusZone === 'continue') {
+      cwIndex = (cwIndex + 1) % Math.max(1, continueList.length);
+      updateSelectionOnly(selectedCard);
+      return;
+    }
+    const { items, all, m } = currentPageSlice();
+    if (selectedCard + 1 < items.length) {
+      const prev = selectedCard;
+      selectedCard += 1;
+      updateSelectionOnly(prev);
+      return;
+    }
+    const totalPages = Math.max(1, Math.ceil(all.length / m.perPage));
+    if (page + 1 < totalPages) {
+      page += 1;
+      selectedCard = 0;
+      selectedAnimeId = null;
+      renderView();
+    } else {
+      loadMoreAtEnd(true);
     }
   });
 
-  screen.key(['/'], () => {
-    if (isNavigating) return;
-    cleanupHome();
+  bindKey(['left', 'h'], () => {
+    if (isModalBlocking() || isNavigating) return;
+    if (focusZone === 'continue') {
+      cwIndex = (cwIndex - 1 + Math.max(1, continueList.length)) % Math.max(1, continueList.length);
+      updateSelectionOnly(selectedCard);
+      return;
+    }
+    if (selectedCard > 0) {
+      const prev = selectedCard;
+      selectedCard -= 1;
+      updateSelectionOnly(prev);
+    } else if (page > 0) {
+      page -= 1;
+      selectedCard = currentMetrics().perPage - 1;
+      selectedAnimeId = null;
+      renderView();
+    }
+  });
+
+  bindKey(['down', 'j'], () => {
+    if (isModalBlocking() || isNavigating) return;
+    if (focusZone === 'continue') {
+      focusZone = 'grid';
+      updateSelectionOnly(null);
+      return;
+    }
+    const { items, all, m } = currentPageSlice();
+    if (selectedCard + m.cols < items.length) {
+      const prev = selectedCard;
+      selectedCard += m.cols;
+      updateSelectionOnly(prev);
+      return;
+    }
+    const totalPages = Math.max(1, Math.ceil(all.length / m.perPage));
+    if (page + 1 < totalPages) {
+      page += 1;
+      selectedCard = 0;
+      selectedAnimeId = null;
+      renderView();
+    } else {
+      loadMoreAtEnd(true);
+    }
+  });
+
+  bindKey(['up', 'k'], () => {
+    if (isModalBlocking() || isNavigating) return;
+    if (focusZone === 'continue') return;
+    const { m } = currentPageSlice();
+    if (selectedCard - m.cols >= 0) {
+      const prev = selectedCard;
+      selectedCard -= m.cols;
+      updateSelectionOnly(prev);
+    } else if (page > 0) {
+      page -= 1;
+      selectedCard = Math.max(0, m.perPage - m.cols + (selectedCard % m.cols));
+      selectedAnimeId = null;
+      renderView();
+    } else if (continueList.length > 0) {
+      focusZone = 'continue';
+      updateSelectionOnly(null);
+    }
+  });
+
+  bindKey(['tab'], () => {
+    if (isModalBlocking() || isNavigating) return;
+    const isNarrow = (screen.width || 80) < 76;
+    const list = isNarrow ? ['All', 'Sub', 'Dub', 'Trending'] : FILTERS;
+    const idx = list.indexOf(activeFilter);
+    activeFilter = list[(idx + 1) % list.length];
+    page = 0;
+    selectedCard = 0;
+    selectedAnimeId = null;
+    focusZone = 'grid';
+    renderView();
+  });
+
+  bindKey([',', '['], () => {
+    if (isModalBlocking() || isNavigating) return;
+    if (page > 0) {
+      page -= 1;
+      selectedCard = 0;
+      selectedAnimeId = null;
+      renderView();
+    }
+  });
+
+  bindKey(['.', ']'], () => {
+    if (isModalBlocking() || isNavigating) return;
+    const { all, m } = currentPageSlice();
+    const totalPages = Math.max(1, Math.ceil(all.length / m.perPage));
+    if (page + 1 < totalPages) {
+      page += 1;
+      selectedCard = 0;
+      selectedAnimeId = null;
+      renderView();
+    } else {
+      loadMoreAtEnd(true);
+    }
+  });
+
+  bindKey(['g'], () => {
+    if (isModalBlocking() || isNavigating) return;
+    const prev = selectedCard;
+    selectedCard = 0;
+    focusZone = continueList.length > 0 ? 'continue' : 'grid';
+    updateSelectionOnly(prev);
+  });
+
+  bindKey(['S-g', 'G'], () => {
+    if (isModalBlocking() || isNavigating) return;
+    const { items } = currentPageSlice();
+    const prev = selectedCard;
+    focusZone = 'grid';
+    selectedCard = Math.max(0, items.length - 1);
+    updateSelectionOnly(prev);
+  });
+
+  bindKey(['x'], () => {
+    if (isModalBlocking() || focusZone !== 'continue') return;
+    const item = continueList[cwIndex];
+    if (!item) return;
+    continueList = removeWatchHistory(item.showId);
+    cwIndex = Math.min(cwIndex, Math.max(0, continueList.length - 1));
+    if (continueList.length === 0) focusZone = 'grid';
+    renderView();
+  });
+
+  bindKey(['enter', 'i', 'w'], () => {
+    if (isModalBlocking() || isNavigating) return;
+    if (focusZone === 'continue') {
+      const cw = continueList[cwIndex];
+      if (!cw) return;
+      saveState();
+      navigate('detail', {
+        showId: cw.showId,
+        malId: cw.malId,
+        animeName: cw.animeName,
+        imageUrl: cw.imageUrl,
+        totalEpisodes: cw.totalEpisodes,
+        episodeNumber: String(cw.nextEpisode || cw.lastEpisode || 1),
+        mode: cw.mode || 'sub',
+      });
+      return;
+    }
+    const { items } = currentPageSlice();
+    const anime = items[selectedCard];
+    if (anime) openAnimeDetail(anime);
+  });
+
+  bindKey(['/'], () => {
+    if (isModalBlocking() || isNavigating) return;
+    saveState();
     navigate('search', {});
   });
 
-  screen.key(['r'], () => {
-    if (isNavigating) return;
-    isNavigating = true;
-    cleanupHome();
-    
-    // Clear the cache synchronously
-    getHomeData(true).catch(() => {});
-    
-    // Re-render home screen by navigating to it again.
-    // showHomeScreen will natively display its own loading spinner
-    // while waiting for the newly started getHomeData promise to resolve!
-    navigate('home', {});
-  });
-
-  updateSelection(false);
+  renderView();
 }
-
-

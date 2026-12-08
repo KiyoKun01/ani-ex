@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="128" viewBox="0 0 240 64" fill="none">
+  <path fill-rule="evenodd" d="M6.5 21.0 C4.8 18.8 6.4 15.8 9.2 16.2 L25.8 19.2 H38.2 L54.8 16.2 C57.6 15.8 59.2 18.8 57.5 21.0 L51.0 31.2 L52.4 38.2 C52.6 48.8 43.4 55.4 32.0 55.4 C20.6 55.4 11.4 48.8 11.6 38.2 L13.0 31.2 Z M18.8 30.8 L26.8 35.6 L18.8 40.4 L17.2 37.8 L21.8 35.6 L17.2 33.4 Z M39.6 33.8 H44.8 A1.8 1.8 0 0 1 44.8 37.4 H39.6 A1.8 1.8 0 0 1 39.6 33.8 Z" fill="#4682B4"/>
+  <path d="M11.6 20.6 L24.2 22.8 L16.2 27.2 Z M52.4 20.6 L39.8 22.8 L47.8 27.2 Z" fill="#87CEEB"/>
+  <path d="M29.4 43.0 H34.6 L32.0 46.4 Z" fill="#87CEEB"/>
+
+  <circle cx="84.5" cy="34.5" r="9.8" stroke="#87CEEB" stroke-width="5.6"/>
+  <path d="M94.3 23.8 V45.2" stroke="#87CEEB" stroke-width="5.6" stroke-linecap="round"/>
+  <path d="M108.5 24.4 V44.8 M108.5 32.5 A8.8 8.8 0 0 1 126.1 32.5 V44.8"
+        stroke="#87CEEB" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M140.2 24.8 V44.8" stroke="#87CEEB" stroke-width="5.6" stroke-linecap="round"/>
+  <rect x="137.0" y="13.2" width="6.4" height="6.4" rx="1.2" transform="rotate(45 140.2 16.4)" fill="#4682B4"/>
+  <rect x="152.0" y="31.7" width="13.5" height="5.6" rx="2.8" fill="#4682B4"/>
+  <path d="M178.5 34.5 H197.7 A9.6 9.6 0 1 0 194.7 41.2"
+        stroke="#87CEEB" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M210.0 24.8 L228.0 44.2 M228.0 24.8 L210.0 44.2"
+        stroke="#87CEEB" stroke-width="5.6" stroke-linecap="round"/>
+</svg>

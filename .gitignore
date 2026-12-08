@@ -21,3 +21,6 @@ progress.txt
 
 # Tests (local only)
 tests/
+
+# Local workspace & agent docs
+docs/
