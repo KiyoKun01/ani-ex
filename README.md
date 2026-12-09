@@ -47,6 +47,15 @@
 
 ---
 
+## Demo
+https://github.com/user-attachments/assets/0452c455-9550-4164-9034-cda9fbf00716
+
+---
+
+https://github.com/user-attachments/assets/bc8cddb9-ba62-4103-aa6d-97fb96948c5a
+
+---
+
 ## Quick Install
 
 Copy and run the one-line installer for your platform (installs dependencies cleanly if missing and links `ani-ex` globally):
